@@ -8,7 +8,9 @@ use rmcp::serde_json::json;
 #[tokio::test]
 async fn normalized_requests_reach_the_provider_with_visible_repairs_and_raw_output() {
     let upstream = Upstream :: json (& json ! ({ "results" : [{ "url" : "https://example.org" , "title" : "A&B <title>" , "highlights" : ["raw <match> & text"] }] })) . await ;
-    let endpoint = Endpoint::configured(upstream.server.settings()).await;
+    let mut settings = upstream.server.settings();
+    settings.providers.search = web_rs::provider::Provider::Exa;
+    let endpoint = Endpoint::configured(settings).await;
     let reply = response(
         endpoint
             .tool(

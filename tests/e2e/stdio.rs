@@ -46,7 +46,8 @@ async fn filesystem_process_isolates_invocations_and_reuses_cached_pages_after_t
         get(|| async { ([("content-type", "text/markdown")], PAGE) }),
     ))
     .await;
-    let settings = renamed_settings();
+    let mut settings = renamed_settings();
+    settings.providers.fetch = web_rs::provider::Provider::Jina;
     assert!(settings.ssrf.block_private_networks && settings.ssrf.block_local_hostnames);
     let file = settings_file(&settings);
     let directory = tempfile::tempdir().unwrap();
@@ -62,7 +63,7 @@ async fn filesystem_process_isolates_invocations_and_reuses_cached_pages_after_t
     assert!(
         first
             .text("/result/structuredContent/error")
-            .starts_with("urls[2]: Missing required header:"),
+            .starts_with("urls[2]: Missing Jina API key."),
         "{first}"
     );
     for index in ["0", "1"] {

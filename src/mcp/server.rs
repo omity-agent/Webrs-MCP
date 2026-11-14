@@ -44,15 +44,11 @@ impl ServerHandler for ToolService {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListToolsResult, McpError>> + MaybeSendFuture + '_ {
-        let empty_headers = HeaderMap::new();
-        let headers = request_headers(&context).unwrap_or(&empty_headers);
-        let result = self
-            .tool_definitions(headers)
-            .map(|tools| {
-                list_tools_result(self.config(), tools, context.protocol_version().as_ref())
-            })
-            .map_err(to_mcp_error);
-        core::future::ready(result)
+        core::future::ready(Ok(list_tools_result(
+            self.config(),
+            self.tool_definitions(),
+            context.protocol_version().as_ref(),
+        )))
     }
     #[inline]
     fn get_tool(&self, name: &str) -> Option<Tool> {

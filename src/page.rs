@@ -5,10 +5,8 @@
 pub mod chunking;
 pub mod fetcher;
 pub mod finder;
-pub mod jina;
 pub mod open;
 pub mod reader;
-pub mod tinyfish;
 pub use self::{
     chunking::{TextChunk, TokenChunker},
     fetcher::{PageContent, PageFetcher},

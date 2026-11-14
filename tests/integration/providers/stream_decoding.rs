@@ -1,7 +1,7 @@
 use crate::upstream::Upstream;
 use alloc::sync::Arc;
 use axum::{body::Bytes, http::StatusCode};
-use web_rs::{net::secure_client, page::jina::JinaReaderClient};
+use web_rs::{net::secure_client, page::reader::jina::JinaReaderClient};
 #[tokio::test]
 async fn jina_http_contract_handles_json_and_complete_sse_frames() {
     for (content_type, body, expected) in [

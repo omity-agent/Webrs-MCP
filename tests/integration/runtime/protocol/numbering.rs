@@ -12,7 +12,7 @@ async fn search_service() -> (LocalServer, ToolService) {
     let service = ToolService::new_with_credentials(
         server.settings(),
         ToolCredentials {
-            search: SearchCredentials::Exa("key".to_owned()),
+            search: SearchCredentials::new(web_rs::provider::Provider::Exa, Some("key".to_owned())),
             reader: None,
         },
         WorkMode::Response,

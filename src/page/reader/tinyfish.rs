@@ -1,7 +1,12 @@
-use crate::{Result, config::AppConfig, error::AppError, net::SecureHttpClient};
+use crate::{
+    Result,
+    config::AppConfig,
+    error::AppError,
+    net::SecureHttpClient,
+    provider::{Credentials, Provider},
+};
 use alloc::sync::Arc;
 use futures::future::join_all;
-use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Serialize;
 mod response;
 use response::{extract_markdowns, service_error};
@@ -58,7 +63,7 @@ impl TinyFishFetchClient {
         }
     }
     async fn request_batch(&self, urls: &[String], api_key: &str) -> Result<Vec<Result<String>>> {
-        let headers = headers(api_key)?;
+        let headers = Credentials::new(Provider::Tinyfish, Some(api_key.to_owned())).headers()?;
         let payload = TinyFishPayload {
             urls: urls.iter().map(String::as_str).collect(),
             format: &self.config.tinyfish.format,
@@ -78,19 +83,4 @@ impl TinyFishFetchClient {
         }
         extract_markdowns(urls, &response.body)
     }
-}
-fn headers(api_key: &str) -> Result<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "X-API-Key",
-        HeaderValue::from_str(api_key).map_err(header_error)?,
-    );
-    Ok(headers)
-}
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "map_err passes InvalidHeaderValue by value and the formatter consumes only its Display output."
-)]
-fn header_error(error: reqwest::header::InvalidHeaderValue) -> AppError {
-    AppError::internal(format!("invalid TinyFish header value: {error}"))
 }

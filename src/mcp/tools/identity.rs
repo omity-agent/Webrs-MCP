@@ -1,17 +1,16 @@
-use crate::{
-    Result, config::HeaderConfig, error::AppError, page::reader::ReaderCredentials,
-    search::SearchCredentials,
-};
+use crate::{Result, config::HeaderConfig, error::AppError, provider::Credentials};
 use axum::http::HeaderMap;
 pub(super) fn search_credentials(
     headers: &HeaderMap,
     config: &HeaderConfig,
-    defaults: &SearchCredentials,
-) -> Result<SearchCredentials> {
-    let exa = api_key_header(headers, &config.exa_api_key)?;
-    let octen = api_key_header(headers, &config.octen_api_key)?;
-    let keenable = api_key_header(headers, &config.keenable_api_key)?;
-    Ok(SearchCredentials::from_api_keys(exa, octen, keenable)?.unwrap_or_else(|| defaults.clone()))
+    defaults: &Credentials,
+) -> Result<Credentials> {
+    let provider = defaults.provider();
+    let provided_key = api_key_header(headers, provider.key_name(config))?;
+    Ok(provided_key.map_or_else(
+        || defaults.clone(),
+        |key| Credentials::new(provider, Some(key)),
+    ))
 }
 fn api_key_header(headers: &HeaderMap, name: &str) -> Result<Option<String>> {
     let mut values = headers.get_all(name).iter();
@@ -34,17 +33,9 @@ fn api_key_header(headers: &HeaderMap, name: &str) -> Result<Option<String>> {
 pub(super) fn reader_credentials(
     headers: &HeaderMap,
     config: &HeaderConfig,
-    fallback: Option<ReaderCredentials>,
-) -> Result<Option<ReaderCredentials>> {
-    let jina = api_key_header(headers, &config.jina_api_key)?;
-    let tinyfish = api_key_header(headers, &config.tinyfish_api_key)?;
-    match (jina, tinyfish) {
-        (Some(_jina), Some(_tinyfish)) => Err(AppError::client(format!(
-            "Provide exactly one remote reader API key header: {} or {}, not both.",
-            config.jina_api_key, config.tinyfish_api_key
-        ))),
-        (Some(api_key), None) => Ok(Some(ReaderCredentials::Jina(api_key))),
-        (None, Some(api_key)) => Ok(Some(ReaderCredentials::TinyFish(api_key))),
-        (None, None) => Ok(fallback),
-    }
+    defaults: Option<Credentials>,
+) -> Result<Option<Credentials>> {
+    defaults
+        .map(|credentials| search_credentials(headers, config, &credentials))
+        .transpose()
 }

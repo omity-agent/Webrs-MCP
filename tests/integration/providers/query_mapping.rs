@@ -1,7 +1,7 @@
 use crate::assertions::JsonProbe as _;
 use crate::upstream::{Upstream, query};
 use rmcp::serde_json::{Value, json};
-use web_rs::{models::SearchCategory, search::SearchCredentials};
+use web_rs::{models::SearchCategory, provider::Provider, search::SearchCredentials};
 #[tokio::test]
 async fn octen_maps_filters_results_and_warnings() {
     let upstream = Upstream :: json (& json ! ({ "code" : 0_i64 , "msg" : "success" , "request_id" : "test" , "data" : { "results" : [{ "title" : "Page" , "url" : "https://example.org/" , "highlight" : "Useful\n\n\ntext" , "time_published" : "2026-01-01T00:00:00Z" }] } , "meta" : { "warning" : "Partial coverage" } })) . await ;
@@ -10,7 +10,7 @@ async fn octen_maps_filters_results_and_warnings() {
     request.recency = Some(7);
     request.category = Some(SearchCategory::News);
     let before = chrono::Utc::now() - chrono::Days::new(7);
-    let key = SearchCredentials::Octen("octen-key".to_owned());
+    let key = SearchCredentials::new(Provider::Octen, Some("octen-key".to_owned()));
     let batch = client.search_many(&[request], &key, true).await.unwrap();
     let result = batch.groups.first().unwrap().first().unwrap();
     assert_eq!(result.title.as_deref(), Some("Page"));
@@ -68,11 +68,8 @@ async fn exa_requests_dynamic_highlights_and_preserves_result_contract() {
         query("exa \"site:literal\" (site:EXAMPLE.org OR site:other.org) -site:ads.org");
     request.category = Some(SearchCategory::News);
     request.recency = Some(1);
-    let key = SearchCredentials::Exa("exa-key".to_owned());
-    let batch = client
-        .search_many(&[request], &key, true)
-        .await
-        .unwrap();
+    let key = SearchCredentials::new(Provider::Exa, Some("exa-key".to_owned()));
+    let batch = client.search_many(&[request], &key, true).await.unwrap();
     assert_eq!(batch.warnings, Vec::<String>::new());
     let first = batch.groups.first().unwrap().first().unwrap();
     assert_eq!(first.title.as_deref(), Some("Exa"));

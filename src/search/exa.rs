@@ -28,7 +28,7 @@ pub(super) struct ExaPayload<'request> {
 #[serde(rename_all = "camelCase")]
 struct Contents {
     highlights: Highlights,
-    max_age_hours: u64,
+    max_age_hours: i32,
     livecrawl_timeout: u32,
 }
 #[derive(Serialize)]

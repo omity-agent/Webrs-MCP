@@ -49,6 +49,16 @@ impl LocalServer {
         settings.search.exa.endpoint.clone_from(&endpoint);
         settings.search.octen.endpoint.clone_from(&endpoint);
         settings.search.keenable.endpoint.clone_from(&endpoint);
+        settings.search.jina.endpoint.clone_from(&endpoint);
+        settings.search.tinyfish.endpoint.clone_from(&endpoint);
+        settings.fetch.exa.endpoint.clone_from(&endpoint);
+        settings.fetch.octen.endpoint.clone_from(&endpoint);
+        settings.fetch.keenable.endpoint.clone_from(&endpoint);
+        settings
+            .fetch
+            .keenable
+            .public_endpoint
+            .clone_from(&endpoint);
         settings
             .search
             .keenable

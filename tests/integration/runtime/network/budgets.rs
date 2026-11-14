@@ -90,7 +90,7 @@ async fn provider_posts_obey_body_limits_and_never_replay_across_redirects() {
         let error = search
             .search_many(
                 &[query("test")],
-                &SearchCredentials::Exa("key".to_owned()),
+                &SearchCredentials::new(web_rs::provider::Provider::Exa, Some("key".to_owned())),
                 true,
             )
             .await
@@ -133,7 +133,7 @@ async fn cloned_http_clients_share_body_permits_and_queue_time_counts_toward_dea
         .await
         .unwrap();
     let search = SearchClient::new(&settings, client);
-    let key = SearchCredentials::Exa("key".to_owned());
+    let key = SearchCredentials::new(web_rs::provider::Provider::Exa, Some("key".to_owned()));
     let queued = search.search_many(&[query("queued")], &key, true).await;
     release.notify_one();
     assert_eq!(holding.await.unwrap().unwrap().body.as_ref(), b"done");

@@ -13,7 +13,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 #[tokio::test]
-async fn http_mcp_selects_public_search_or_request_keys_without_reading_environment_keys() {
+async fn http_mcp_uses_selected_provider_headers_without_reading_environment_keys() {
     let upstream = LocalServer::start(
         Router::new().route("/api", post(|| async { Json(json!({ "results": [] })) })),
     )
@@ -28,7 +28,13 @@ async fn http_mcp_selects_public_search_or_request_keys_without_reading_environm
     let file = settings_file(&settings);
     let mut child = start_http(
         &file,
-        &["--no-chunking"],
+        &[
+            "--no-chunking",
+            "--search-provider",
+            "exa",
+            "--fetch-provider",
+            "jina",
+        ],
         &[
             ("EXA_API_KEY", "env-exa"),
             ("OCTEN_API_KEY", "env-octen"),
@@ -58,20 +64,15 @@ async fn http_mcp_selects_public_search_or_request_keys_without_reading_environm
     .await
     .unwrap();
     for (name, headers, failed) in [
-        ("lookup", vec![], false),
+        ("lookup", vec![], true),
         ("lookup", vec![("x-exa-api-key", "request-key")], false),
-        (
-            "lookup",
-            vec![("x-keenable-api-key", "request-keen")],
-            false,
-        ),
-        ("lookup", vec![("x-keenable-api-key", "")], true),
+        ("lookup", vec![("x-keenable-api-key", "request-keen")], true),
+        ("lookup", vec![("x-exa-api-key", "")], true),
         (
             "lookup",
             vec![("x-exa-api-key", "exa"), ("x-keenable-api-key", "keen")],
-            true,
+            false,
         ),
-        ("lookup", vec![("x-exa-api-key", "")], true),
         (
             "lookup",
             vec![("x-exa-api-key", "one"), ("x-exa-api-key", "two")],
@@ -80,20 +81,12 @@ async fn http_mcp_selects_public_search_or_request_keys_without_reading_environm
         (
             "lookup",
             vec![("x-exa-api-key", "exa"), ("x-octen-api-key", "octen")],
-            true,
+            false,
         ),
         ("browse", vec![("x-jina-api-key", "")], true),
         (
             "browse",
-            vec![("x-tinyfish-api-key", "one"), ("x-tinyfish-api-key", "two")],
-            true,
-        ),
-        (
-            "browse",
-            vec![
-                ("x-jina-api-key", "jina"),
-                ("x-tinyfish-api-key", "tinyfish"),
-            ],
+            vec![("x-jina-api-key", "one"), ("x-jina-api-key", "two")],
             true,
         ),
     ] {
@@ -125,17 +118,8 @@ async fn http_mcp_selects_public_search_or_request_keys_without_reading_environm
     }
     assert_eq!(upstream.uris().await.len(), 3);
     let visits = upstream.visits.lock().await;
-    for (visit, expected) in visits
-        .iter()
-        .zip([None, Some("request-key"), Some("request-keen")])
-    {
-        assert_eq!(
-            visit
-                .headers
-                .get("x-api-key")
-                .map(|key| key.to_str().unwrap()),
-            expected
-        );
+    for (visit, expected) in visits.iter().zip(["request-key", "exa", "exa"]) {
+        assert_eq!(visit.headers.get("x-api-key").unwrap(), expected);
     }
     drop(visits);
     child.kill().await.unwrap();

@@ -13,6 +13,7 @@ use reqwest::StatusCode;
 use rmcp::serde_json::json;
 use web_rs::{
     net::secure_client,
+    provider::Provider,
     search::{SearchClient, SearchCredentials},
 };
 #[tokio::test]
@@ -36,7 +37,11 @@ async fn keenable_selects_endpoint_authentication_and_maps_filters_and_snippets(
         let mut request = query("topic site:Example.org -site:ads.org");
         request.recency = Some(7);
         let batch = client
-            .search_many(&[request], &SearchCredentials::Keenable(key.clone()), true)
+            .search_many(
+                &[request],
+                &SearchCredentials::new(Provider::Keenable, key.clone()),
+                true,
+            )
             .await
             .unwrap();
         assert!(batch.warnings.is_empty());
@@ -53,7 +58,7 @@ async fn keenable_selects_endpoint_authentication_and_maps_filters_and_snippets(
         );
         assert_eq!(
             captured.headers.get("x-keenable-title").unwrap(),
-            settings.search.keenable.app_title.as_str()
+            settings.keenable.app_title.as_str()
         );
         for (field, value) in [
             ("/query", json!("topic")),
@@ -96,7 +101,7 @@ async fn keenable_rate_limit_waits_share_the_deadline_and_billing_errors_do_not_
         let result = client
             .search_many(
                 &[query("test")],
-                &SearchCredentials::Keenable(Some("key".to_owned())),
+                &SearchCredentials::new(Provider::Keenable, Some("key".to_owned())),
                 true,
             )
             .await;

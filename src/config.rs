@@ -1,7 +1,8 @@
-mod environment;
+mod keys;
 mod naming;
 mod protocol;
-mod providers;
+mod retrieval;
+mod services;
 pub mod types;
 pub(crate) mod validation;
 use crate::Result;
@@ -9,17 +10,22 @@ use std::path::Path;
 pub type AppConfig = types::AppConfig;
 pub type ChunkingConfig = types::ChunkingConfig;
 pub type DirectFetchConfig = types::DirectFetchConfig;
-pub type EnvironmentConfig = environment::EnvironmentConfig;
+pub type KeyNames = keys::KeyNames;
+pub type EnvironmentConfig = KeyNames;
 pub type FindConfig = types::FindConfig;
-pub type HeaderConfig = types::HeaderConfig;
+pub type HeaderConfig = KeyNames;
 pub type HttpConfig = types::HttpConfig;
 pub type JinaConfig = types::JinaConfig;
 pub type JinaViewportConfig = types::JinaViewportConfig;
 pub type ProtocolConfig = protocol::ProtocolConfig;
-pub type ExaConfig = providers::ExaConfig;
-pub type OctenConfig = providers::OctenConfig;
-pub type KeenableConfig = providers::KeenableConfig;
-pub type SearchConfig = providers::SearchConfig;
+pub type ExaConfig = services::ExaConfig;
+pub type OctenConfig = services::OctenConfig;
+pub type KeenableConfig = services::KeenableConfig;
+pub type SearchConfig = services::SearchConfig;
+pub type FetchConfig = retrieval::FetchConfig;
+pub type ContentsConfig = retrieval::ContentsConfig;
+pub type ExtractConfig = retrieval::ExtractConfig;
+pub type IndexedFetchConfig = retrieval::IndexedFetchConfig;
 pub type ServerConfig = types::ServerConfig;
 pub type SsrfConfig = types::SsrfConfig;
 pub type TinyFishConfig = types::TinyFishConfig;
@@ -29,11 +35,11 @@ pub type ToolNames = naming::ToolNames;
 #[inline]
 #[must_use]
 pub const fn default_yaml() -> &'static str {
-    include_str!("../config/default.yaml")
+    include_str!("../config.yaml")
 }
 #[inline]
 pub fn load_embedded() -> Result<AppConfig> {
-    parse(default_yaml(), "embedded config/default.yaml")
+    parse(default_yaml(), "embedded config.yaml")
 }
 #[inline]
 pub fn load(path: &Path) -> Result<AppConfig> {

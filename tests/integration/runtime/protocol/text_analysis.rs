@@ -38,7 +38,7 @@ async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warn
         assert_eq!(result.at("/page/content"), &json!(content));
     }
     assert_eq!(failed.at("/url"), &json!(missing));
-    assert!(failed.text("/error").contains("API key"));
+    assert!(failed.text("/error").contains("Keenable"));
     assert!(failed.get("page").is_none());
     let warning = reply.text("/result/structuredContent/warning/0");
     assert!(

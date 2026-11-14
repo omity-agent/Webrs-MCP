@@ -3,7 +3,7 @@ use alloc::sync::Arc;
 use axum::{
     Router,
     body::Bytes,
-    extract::State,
+    extract::{OriginalUri, State},
     http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
     routing::post,
 };
@@ -30,7 +30,7 @@ impl Upstream {
     pub async fn start(status: StatusCode, content_type: &'static str, body: Bytes) -> Self {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let router = Router::new()
-            .route("/api", post(capture))
+            .route("/api", post(capture).get(capture))
             .with_state(Reply {
                 body,
                 status,
@@ -60,12 +60,21 @@ impl Upstream {
 }
 async fn capture(
     State(reply): State<Reply>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     body: Bytes,
 ) -> (StatusCode, [(http::HeaderName, &'static str); 1], Bytes) {
     reply.requests.lock().await.push(Captured {
         headers,
-        body: sonic_rs::from_slice(&body).unwrap(),
+        body: if body.is_empty() {
+            Value::Object(
+                url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+                    .map(|(name, value)| (name.into_owned(), Value::String(value.into_owned())))
+                    .collect(),
+            )
+        } else {
+            sonic_rs::from_slice(&body).unwrap()
+        },
     });
     (
         reply.status,

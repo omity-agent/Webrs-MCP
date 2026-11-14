@@ -2,7 +2,12 @@ mod access;
 pub mod oneshot;
 mod serving;
 mod subcommands;
-use crate::{config::AppConfig, error::AppError, mcp::tools::ToolCredentials};
+use crate::{
+    config::AppConfig,
+    error::AppError,
+    mcp::tools::ToolCredentials,
+    provider::{Provider, ProviderSelection},
+};
 use clap::{CommandFactory as _, FromArgMatches as _, Parser, ValueEnum};
 use clap_builder::{Arg, ArgAction, Command, Error};
 use oneshot::Invocation;
@@ -41,6 +46,10 @@ pub struct Cli {
         help = "Load configuration before the tool command"
     )]
     config: Option<PathBuf>,
+    #[arg(long, global = true, value_enum)]
+    search_provider: Option<Provider>,
+    #[arg(long, global = true, value_enum)]
+    fetch_provider: Option<Provider>,
     #[arg(skip)]
     command: Option<RuntimeCommand>,
 }
@@ -60,14 +69,6 @@ impl Cli {
             .arg_required_else_help(true)
             .subcommand(serving::definition())
             .subcommands(subcommands::definitions(&config.tools))
-            .after_help(format!(
-                "API key environment variables (CLI and stdio MCP only):\n  {}, {} or {} (search; at most one)\n  {} or {} (remote reader)\nHTTP MCP accepts API keys only through request headers.",
-                config.environment.exa,
-                config.environment.octen,
-                config.environment.keenable,
-                config.environment.jina,
-                config.environment.tinyfish,
-            ))
     }
     #[inline]
     pub fn config_path_from<I, T>(arguments: I) -> Result<Option<PathBuf>, Error>
@@ -114,6 +115,10 @@ impl Cli {
     }
     #[inline]
     pub fn runtime_options(self, config: &AppConfig) -> crate::Result<RuntimeOptions> {
+        let providers = ProviderSelection {
+            search: self.search_provider.unwrap_or(config.providers.search),
+            fetch: self.fetch_provider.unwrap_or(config.providers.fetch),
+        };
         let command = self
             .command
             .ok_or_else(|| AppError::config("A command is required."))?;
@@ -125,9 +130,9 @@ impl Cli {
                 no_chunking: _
             })
         ) {
-            ToolCredentials::default()
+            ToolCredentials::for_providers(providers)
         } else {
-            access::credentials(&config.environment)?
+            access::credentials(&config.environment, providers)?
         };
         let options = RuntimeOptions {
             command,

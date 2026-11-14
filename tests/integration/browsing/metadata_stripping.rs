@@ -77,8 +77,8 @@ async fn learn_metadata_is_removed_from_single_and_batch_remote_reader_pages() {
     let fetcher = PageFetcher::new(Arc::new(settings), http);
     let urls = ["first", "second"].map(|name| format!("{}/en-us/docs/{name}", server.address));
     for credentials in [
-        ReaderCredentials::Jina("key".to_owned()),
-        ReaderCredentials::TinyFish("key".to_owned()),
+        ReaderCredentials::new(web_rs::provider::Provider::Jina, Some("key".to_owned())),
+        ReaderCredentials::new(web_rs::provider::Provider::Tinyfish, Some("key".to_owned())),
     ] {
         let single = fetcher
             .fetch(urls.first().unwrap(), Some(&credentials))

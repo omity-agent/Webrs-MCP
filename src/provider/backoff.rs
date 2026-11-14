@@ -1,15 +1,8 @@
-use crate::{
-    Result,
-    error::AppError,
-    net::{FetchResponse, SecureHttpClient},
-};
+use crate::{Result, error::AppError, net::FetchResponse};
 use bytes::Bytes;
 use core::time::Duration;
-use reqwest::{
-    StatusCode,
-    header::{HeaderMap, RETRY_AFTER},
-};
-use serde::{Deserialize, Serialize};
+use reqwest::{StatusCode, header::RETRY_AFTER};
+use serde::Deserialize;
 use tokio::time::{sleep, timeout};
 #[derive(Deserialize)]
 struct Failure {
@@ -19,25 +12,22 @@ struct Failure {
     fix: Option<String>,
     request_id: Option<String>,
 }
-pub(super) async fn send<Payload>(
-    http: &SecureHttpClient,
-    endpoint: &str,
-    headers: HeaderMap,
-    payload: &Payload,
+pub(crate) async fn send<Request, Pending>(
+    request: Request,
     timeout_seconds: f64,
     max_retries: u32,
+    operation: &str,
 ) -> Result<Bytes>
 where
-    Payload: Serialize + Sync,
+    Request: Fn() -> Pending,
+    Pending: Future<Output = Result<FetchResponse>>,
 {
     let budget = Duration::try_from_secs_f64(timeout_seconds)
         .map_err(|error| AppError::config(format!("HTTP timeout is invalid: {error}")))?;
     timeout(budget, async {
         let mut retries = 0;
         loop {
-            let response = http
-                .post_json(endpoint, headers.clone(), payload, timeout_seconds)
-                .await?;
+            let response = request().await?;
             if response.status.is_success() {
                 return Ok(response.body);
             }
@@ -70,7 +60,9 @@ where
     })
     .await
     .map_err(|_elapsed| {
-        AppError::upstream("Keenable search timed out, including rate-limit waits. Retry later.")
+        AppError::upstream(format!(
+            "Keenable {operation} timed out, including rate-limit waits. Retry later."
+        ))
     })?
 }
 fn failure(response: &FetchResponse) -> AppError {

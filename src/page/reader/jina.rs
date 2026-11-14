@@ -3,10 +3,11 @@ use crate::{
     config::{AppConfig, JinaViewportConfig},
     error::AppError,
     net::SecureHttpClient,
+    provider::{Credentials, Provider},
 };
 use alloc::sync::Arc;
 use finesse::{Frame, Parser};
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::Serialize;
 use sonic_rs::{JsonContainerTrait as _, JsonValueTrait as _, Value};
 #[derive(Clone)]
@@ -48,11 +49,7 @@ impl JinaReaderClient {
         extract_content(&response.headers, &response.body)
     }
     fn headers(&self, api_key: &str) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {api_key}")).map_err(header_error)?,
-        );
+        let mut headers = Credentials::new(Provider::Jina, Some(api_key.to_owned())).headers()?;
         headers.insert(
             ACCEPT,
             HeaderValue::from_str(&self.config.jina.accept).map_err(header_error)?,

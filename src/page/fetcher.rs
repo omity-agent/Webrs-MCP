@@ -61,7 +61,7 @@ impl PageFetcher {
             return Ok(page);
         }
         let Some(reader_credentials) = credentials else {
-            return Err(self.missing_reader_credentials_error());
+            return Err(Self::missing_reader_credentials_error());
         };
         let markdown = self.reader.read_markdown(url, reader_credentials).await?;
         self.page_content(url, url, PageSource::Reader, &markdown)
@@ -151,10 +151,9 @@ impl PageFetcher {
         }
         probes
     }
-    fn missing_reader_credentials_error(&self) -> AppError {
-        AppError::client(format!(
-            "Missing required header: {} or {}. URLs that cannot be directly fetched require one remote reader API key.",
-            self.config.headers.jina_api_key, self.config.headers.tinyfish_api_key
-        ))
+    fn missing_reader_credentials_error() -> AppError {
+        AppError::client(
+            "Direct fetching did not produce content and no remote fetch provider was configured.",
+        )
     }
 }

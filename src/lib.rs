@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod models;
 pub mod net;
 pub mod page;
+pub mod provider;
 pub mod search;
 pub mod warnings;
 #[global_allocator]

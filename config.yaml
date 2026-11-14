@@ -19,33 +19,41 @@ tools:
 protocol:
   tools_list_cache:
     ttl_ms: 3600000 # Tools remain fresh for one hour; the list is static for this process.
-    scope: private # Search fields depend on the request's provider credentials.
+    scope: private # Search fields depend on the provider selected for this process.
 
 # Header names expected from MCP HTTP clients.
 headers:
-  exa_api_key: x-exa-api-key # Exa API key header.
-  octen_api_key: x-octen-api-key # Octen API key header.
-  keenable_api_key: x-keenable-api-key
-  jina_api_key: x-jina-api-key # Jina API key header.
-  tinyfish_api_key: x-tinyfish-api-key # TinyFish Fetch API key header.
+  exa: x-exa-api-key # Exa API key header.
+  octen: x-octen-api-key # Octen API key header.
+  keenable: x-keenable-api-key
+  jina: x-jina-api-key # Jina API key header.
+  tinyfish: x-tinyfish-api-key # TinyFish API key header.
 
 # API key environment variable names for CLI commands and stdio MCP.
 # HTTP MCP continues to accept keys only through request headers.
 environment:
-  exa: EXA_API_KEY # Set at most one search provider key.
-  octen: OCTEN_API_KEY # Alternative search provider.
+  exa: EXA_API_KEY
+  octen: OCTEN_API_KEY
   keenable: KEENABLE_API_KEY
-  jina: JINA_API_KEY # Set at most one remote reader.
-  tinyfish: TINYFISH_API_KEY # Alternative remote reader.
+  jina: JINA_API_KEY
+  tinyfish: TINYFISH_API_KEY
 
-# A search API key selects its provider; no key selects public Keenable search.
+providers:
+  search: keenable
+  fetch: keenable
+
+keenable:
+  app_title: web-rs
+  max_retries: 3
+
+# Provider selection is independent of which API keys are present.
 search:
   num_results: 6 # Results per request.
   exa:
     endpoint: https://api.exa.ai/search # Exa search endpoint.
     type: deep # Exa search type.
     dynamic_highlights_beta: dynamic-highlights-2026-08-28 # Exa-Beta value enabling Dynamic Highlights.
-    max_age_hours: 9007199254740991 # Cache age policy sent to Exa.
+    max_age_hours: -1 # Prefer cached content; 0 requests a live crawl.
     livecrawl_timeout: 30000 # Exa livecrawl timeout in milliseconds.
   octen:
     endpoint: https://api.octen.ai/search # Octen Web Search endpoint.
@@ -55,12 +63,33 @@ search:
   keenable:
     endpoint: https://api.keenable.ai/v1/search
     public_endpoint: https://api.keenable.ai/v1/search/public
-    app_title: web-rs
     mode: pro
     snippet_max_length: 2000
     disable_cards: false
     safety_mode: off
-    max_retries: 3
+  jina:
+    endpoint: https://s.jina.ai/search
+  tinyfish:
+    endpoint: https://api.search.tinyfish.ai
+
+fetch:
+  exa:
+    endpoint: https://api.exa.ai/contents
+    max_urls_per_request: 100
+    max_age_hours: -1
+    livecrawl_timeout: 30000
+  octen:
+    endpoint: https://api.octen.ai/extract
+    max_urls_per_request: 20
+    mode: auto
+    format: markdown
+    max_age_seconds: 86400
+    timeout_seconds: 60
+  keenable:
+    endpoint: https://api.keenable.ai/v1/fetch
+    public_endpoint: https://api.keenable.ai/v1/fetch/public
+    max_chars: 1000000
+    live: false
 
 # HTTP client behavior for all outbound requests.
 http:

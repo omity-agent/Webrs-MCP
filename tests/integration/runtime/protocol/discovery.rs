@@ -117,23 +117,10 @@ async fn discovery_and_tool_schemas_follow_configuration_in_json_and_sse_without
                 assert_eq!(input.contains("\"chunk\""), chunking, "{input}");
             }
         }
-        for (key, category) in [
-            ("x-exa-api-key", true),
-            ("x-octen-api-key", false),
-            ("x-keenable-api-key", false),
-        ] {
-            let listed = response_as(
-                endpoint.post(&modern, STATELESS).header(key, "test-key"),
-                StatusCode::OK,
-                json_response,
-            )
-            .await;
-            let properties =
-                listed.at("/result/tools/0/inputSchema/properties/requests/items/properties");
-            assert_eq!(properties.get("category").is_some(), category);
-            for field in ["domains", "include_domains", "exclude_domains"] {
-                assert!(properties.get(field).is_none());
-            }
+        let properties =
+            stateless.at("/result/tools/0/inputSchema/properties/requests/items/properties");
+        for field in ["category", "domains", "include_domains", "exclude_domains"] {
+            assert!(properties.get(field).is_none());
         }
     }
 }

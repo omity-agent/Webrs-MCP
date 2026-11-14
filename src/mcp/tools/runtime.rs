@@ -17,10 +17,13 @@ pub(super) struct ToolRuntime {
     pub(super) page_fetcher: PageFetcher,
     pub(super) search: SearchClient,
     pub(super) tools: Arc<[Tool]>,
-    category_tools: Arc<[Tool]>,
 }
 impl ToolRuntime {
-    pub(super) fn new(config: AppConfig, mode: crate::cli::WorkMode) -> Result<Self> {
+    pub(super) fn new(
+        config: AppConfig,
+        mode: crate::cli::WorkMode,
+        supports_category: bool,
+    ) -> Result<Self> {
         config.validate()?;
         let shared_config = Arc::new(config);
         let http = secure_client_from_config(&shared_config)?;
@@ -28,14 +31,7 @@ impl ToolRuntime {
             &shared_config.tools,
             mode,
             shared_config.chunking.enabled,
-            false,
-        )?
-        .into();
-        let category_tools = schemas::tools(
-            &shared_config.tools,
-            mode,
-            shared_config.chunking.enabled,
-            true,
+            supports_category,
         )?
         .into();
         Ok(Self {
@@ -45,23 +41,12 @@ impl ToolRuntime {
             search: SearchClient::new(&shared_config, http),
             config: shared_config,
             tools,
-            category_tools,
         })
     }
-    pub(super) fn tool(&self, name: &str, supports_category: bool) -> Option<Tool> {
-        self.definitions(supports_category)
-            .iter()
-            .find(|tool| tool.name == name)
-            .cloned()
+    pub(super) fn tool(&self, name: &str) -> Option<Tool> {
+        self.tools.iter().find(|tool| tool.name == name).cloned()
     }
-    pub(super) fn tool_definitions(&self, supports_category: bool) -> Vec<Tool> {
-        self.definitions(supports_category).to_vec()
-    }
-    fn definitions(&self, supports_category: bool) -> &[Tool] {
-        if supports_category {
-            &self.category_tools
-        } else {
-            &self.tools
-        }
+    pub(super) fn tool_definitions(&self) -> Vec<Tool> {
+        self.tools.to_vec()
     }
 }

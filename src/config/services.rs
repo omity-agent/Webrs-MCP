@@ -7,7 +7,14 @@ pub struct SearchConfig {
     pub num_results: u32,
     pub exa: ExaConfig,
     pub octen: OctenConfig,
-    pub keenable: KeenableConfig,
+    pub keenable: RankedSearchConfig,
+    pub jina: EndpointConfig,
+    pub tinyfish: EndpointConfig,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndpointConfig {
+    pub endpoint: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -16,7 +23,7 @@ pub struct ExaConfig {
     #[serde(rename = "type")]
     pub search_type: String,
     pub dynamic_highlights_beta: String,
-    pub max_age_hours: u64,
+    pub max_age_hours: i32,
     pub livecrawl_timeout: u32,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -30,14 +37,26 @@ pub struct OctenConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeenableConfig {
+    pub app_title: String,
+    pub max_retries: u32,
+}
+impl KeenableConfig {
+    pub(super) fn validate(&self) -> Result<()> {
+        if self.app_title.trim().is_empty() {
+            return Err(AppError::config("keenable.app_title must not be empty"));
+        }
+        validation::header_value(&self.app_title, "keenable.app_title")
+    }
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RankedSearchConfig {
     pub endpoint: String,
     pub public_endpoint: String,
-    pub app_title: String,
     pub mode: String,
     pub snippet_max_length: u32,
     pub disable_cards: bool,
     pub safety_mode: String,
-    pub max_retries: u32,
 }
 impl SearchConfig {
     pub(super) fn validate(&self) -> Result<()> {
@@ -47,6 +66,11 @@ impl SearchConfig {
             ));
         }
         validation::endpoint(&self.exa.endpoint, "search.exa.endpoint")?;
+        if !(-1_i32..=720_i32).contains(&self.exa.max_age_hours) {
+            return Err(AppError::config(
+                "search.exa.max_age_hours must be between -1 and 720.",
+            ));
+        }
         if self.exa.dynamic_highlights_beta.trim().is_empty() {
             return Err(AppError::config(
                 "search.exa.dynamic_highlights_beta must not be empty",
@@ -74,19 +98,15 @@ impl SearchConfig {
             ));
         }
         self.keenable.validate()?;
+        validation::endpoint(&self.jina.endpoint, "search.jina.endpoint")?;
+        validation::endpoint(&self.tinyfish.endpoint, "search.tinyfish.endpoint")?;
         Ok(())
     }
 }
-impl KeenableConfig {
+impl RankedSearchConfig {
     fn validate(&self) -> Result<()> {
         validation::endpoint(&self.endpoint, "search.keenable.endpoint")?;
         validation::endpoint(&self.public_endpoint, "search.keenable.public_endpoint")?;
-        if self.app_title.trim().is_empty() {
-            return Err(AppError::config(
-                "search.keenable.app_title must not be empty",
-            ));
-        }
-        validation::header_value(&self.app_title, "search.keenable.app_title")?;
         if !matches!(self.mode.as_str(), "pro" | "realtime") {
             return Err(AppError::config(
                 "search.keenable.mode must be pro or realtime",

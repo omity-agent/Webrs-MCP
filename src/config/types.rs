@@ -14,15 +14,6 @@ pub struct ServerConfig {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct HeaderConfig {
-    pub exa_api_key: String,
-    pub octen_api_key: String,
-    pub keenable_api_key: String,
-    pub jina_api_key: String,
-    pub tinyfish_api_key: String,
-}
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct HttpConfig {
     pub user_agent: String,
     pub timeout_seconds: f64,
@@ -108,9 +99,12 @@ pub struct AppConfig {
     pub server: ServerConfig,
     pub tools: crate::config::ToolNames,
     pub protocol: crate::config::ProtocolConfig,
-    pub headers: HeaderConfig,
+    pub headers: crate::config::HeaderConfig,
     pub environment: crate::config::EnvironmentConfig,
+    pub providers: crate::provider::ProviderSelection,
     pub search: crate::config::SearchConfig,
+    pub fetch: crate::config::FetchConfig,
+    pub keenable: crate::config::KeenableConfig,
     pub http: HttpConfig,
     pub jina: JinaConfig,
     pub tinyfish: TinyFishConfig,
@@ -124,8 +118,10 @@ impl AppConfig {
     pub fn validate(&self) -> Result<()> {
         self.tools.validate()?;
         self.protocol.validate()?;
-        self.environment.validate()?;
+        self.environment.validate_environment()?;
         self.search.validate()?;
+        self.fetch.validate()?;
+        self.keenable.validate()?;
         validation::positive(&self.chunking.chunk_tokens, "chunking.chunk_tokens")?;
         validation::concurrency_limit(
             self.chunking.max_concurrent_tasks,
@@ -161,11 +157,7 @@ impl AppConfig {
             ));
         }
         validation::header_value(&self.http.user_agent, "http.user_agent")?;
-        validation::header_name(&self.headers.exa_api_key, "headers.exa_api_key")?;
-        validation::header_name(&self.headers.octen_api_key, "headers.octen_api_key")?;
-        validation::header_name(&self.headers.keenable_api_key, "headers.keenable_api_key")?;
-        validation::header_name(&self.headers.jina_api_key, "headers.jina_api_key")?;
-        validation::header_name(&self.headers.tinyfish_api_key, "headers.tinyfish_api_key")?;
+        self.headers.validate_headers()?;
         validation::endpoint(&self.jina.endpoint, "jina.endpoint")?;
         validation::endpoint(&self.tinyfish.endpoint, "tinyfish.endpoint")?;
         validation::tinyfish(&self.tinyfish)?;

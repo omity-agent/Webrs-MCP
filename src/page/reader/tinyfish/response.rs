@@ -1,6 +1,6 @@
+use super::super::results::ordered;
 use crate::{Result, error::AppError, error::http_service_error};
 use serde::Deserialize;
-use std::collections::HashMap;
 #[derive(Deserialize)]
 struct TinyFishResponse {
     results: Vec<TinyFishResult>,
@@ -36,24 +36,12 @@ pub(super) fn extract_markdowns(urls: &[String], body: &[u8]) -> Result<Vec<Resu
     let results = payload
         .results
         .into_iter()
-        .map(|result| (result.url, result.text))
-        .collect::<HashMap<_, _>>();
+        .map(|result| (result.url, Ok(result.text)));
     let errors = payload
         .errors
         .into_iter()
-        .map(|error| (error.url.clone(), error))
-        .collect::<HashMap<_, _>>();
-    let markdowns: Vec<Result<String>> = urls
-        .iter()
-        .map(|url| match (results.get(url), errors.get(url)) {
-            (Some(text), _) => Ok(text.clone()),
-            (None, Some(error)) => Err(page_error(error)),
-            (None, None) => Err(AppError::client(format!(
-                "TinyFish returned no content for the requested URL: {url}."
-            ))),
-        })
-        .collect();
-    Ok(markdowns)
+        .map(|error| (error.url.clone(), Err(page_error(&error))));
+    ordered(urls, results.chain(errors), "TinyFish")
 }
 pub(super) fn service_error(status: u16, body: &[u8]) -> AppError {
     let Ok(payload) = sonic_rs::from_slice::<TinyFishServiceError>(body) else {

@@ -4,7 +4,7 @@ use alloc::sync::Arc;
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
 use rmcp::serde_json::{Value, json};
 use tokio::sync::Mutex;
-use web_rs::{net::secure_client, page::tinyfish::TinyFishFetchClient};
+use web_rs::{net::secure_client, page::reader::tinyfish::TinyFishFetchClient};
 type Captures = Arc<Mutex<Vec<(HeaderMap, Value)>>>;
 async fn reversed_batch(
     State(captured): State<Captures>,

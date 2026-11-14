@@ -1,10 +1,11 @@
-use super::{SearchCredentials, exa, keenable, octen, throttling};
+use super::{SearchCredentials, exa, instant, keenable, octen, serp};
 use crate::{
     Result,
-    config::{AppConfig, SearchConfig},
+    config::{AppConfig, KeenableConfig, SearchConfig},
     error::AppError,
     models::{SearchQueryRequest, SearchResult},
     net::SecureHttpClient,
+    provider::{Provider, backoff},
     warnings::Warnings,
 };
 use bytes::Bytes;
@@ -14,6 +15,7 @@ use serde::Serialize;
 #[derive(Clone)]
 pub struct SearchClient {
     config: SearchConfig,
+    keenable: KeenableConfig,
     timeout_seconds: f64,
     http: SecureHttpClient,
 }
@@ -27,6 +29,7 @@ impl SearchClient {
     pub fn new(config: &AppConfig, http: SecureHttpClient) -> Self {
         Self {
             config: config.search.clone(),
+            keenable: config.keenable.clone(),
             timeout_seconds: config.http.timeout_seconds,
             http,
         }
@@ -61,23 +64,13 @@ impl SearchClient {
         credentials: &SearchCredentials,
         include_highlights: bool,
     ) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::new();
-        if let Some(key) = credentials.api_key() {
-            if key.trim().is_empty() {
-                return Err(AppError::client("Search API key must not be empty."));
-            }
-            let mut value = HeaderValue::from_str(key).map_err(|error| {
-                AppError::client(format!("Invalid search API key header: {error}"))
-            })?;
-            value.set_sensitive(true);
-            headers.insert("x-api-key", value);
-        }
-        if matches!(credentials, SearchCredentials::Keenable(_)) {
-            let title = HeaderValue::from_str(&self.config.keenable.app_title)
-                .map_err(|error| AppError::config(format!("search.keenable.app_title: {error}")))?;
+        let mut headers = credentials.headers()?;
+        if credentials.provider() == Provider::Keenable {
+            let title = HeaderValue::from_str(&self.keenable.app_title)
+                .map_err(|error| AppError::config(format!("keenable.app_title: {error}")))?;
             headers.insert("x-keenable-title", title);
         }
-        if include_highlights && matches!(credentials, SearchCredentials::Exa(_)) {
+        if include_highlights && credentials.provider() == Provider::Exa {
             let beta = HeaderValue::from_str(&self.config.exa.dynamic_highlights_beta).map_err(
                 |error| AppError::config(format!("search.exa.dynamic_highlights_beta: {error}")),
             )?;
@@ -92,22 +85,22 @@ impl SearchClient {
         headers: HeaderMap,
         include_highlights: bool,
     ) -> Result<(Vec<SearchResult>, Warnings)> {
-        match *credentials {
-            SearchCredentials::Exa(_) => {
+        match credentials.provider() {
+            Provider::Exa => {
                 let payload = exa::payload(&self.config, request, include_highlights)?;
                 let body = self
                     .send(&self.config.exa.endpoint, headers, &payload, "Exa")
                     .await?;
                 Ok((exa::decode(&body)?, Warnings::new()))
             }
-            SearchCredentials::Octen(_) => {
+            Provider::Octen => {
                 let payload = octen::payload(&self.config, request, include_highlights)?;
                 let body = self
                     .send(&self.config.octen.endpoint, headers, &payload, "Octen")
                     .await?;
                 octen::decode(&body)
             }
-            SearchCredentials::Keenable(_) => {
+            Provider::Keenable => {
                 let payload = keenable::payload(&self.config, request)?;
                 let config = &self.config.keenable;
                 let endpoint = if credentials.api_key().is_some() {
@@ -115,23 +108,59 @@ impl SearchClient {
                 } else {
                     &config.public_endpoint
                 };
-                let body = throttling::send(
-                    &self.http,
-                    endpoint,
-                    headers,
-                    &payload,
+                let body = backoff::send(
+                    || {
+                        self.http.post_json(
+                            endpoint,
+                            headers.clone(),
+                            &payload,
+                            self.timeout_seconds,
+                        )
+                    },
                     self.timeout_seconds,
-                    config.max_retries,
+                    self.keenable.max_retries,
+                    "search",
                 )
                 .await?;
                 Ok((keenable::decode(&body)?, Warnings::new()))
             }
+            Provider::Jina => {
+                let payload = serp::payload(&self.config, request)?;
+                let mut request_headers = headers;
+                if !include_highlights {
+                    request_headers
+                        .insert("x-respond-with", HeaderValue::from_static("no-content"));
+                }
+                let body = self
+                    .send(
+                        &self.config.jina.endpoint,
+                        request_headers,
+                        &payload,
+                        "Jina",
+                    )
+                    .await?;
+                Ok((serp::decode(&body, include_highlights)?, Warnings::new()))
+            }
+            Provider::Tinyfish => {
+                instant::search(
+                    &self.http,
+                    &self.config,
+                    request,
+                    headers,
+                    self.timeout_seconds,
+                    include_highlights,
+                )
+                .await
+            }
         }
         .map(|(results, mut warnings)| {
-            if request.category.is_some() && !matches!(credentials, SearchCredentials::Exa(_)) {
+            if let Some(category) = request.category.as_ref()
+                && !credentials.provider().accepts_category(category)
+            {
                 warnings.push(format!(
-                    "{} does not support category; the filter was ignored.",
-                    credentials.provider_name()
+                    "{} does not support category '{}'; the filter was ignored.",
+                    credentials.provider_name(),
+                    category.as_str(),
                 ));
             }
             (results, warnings)

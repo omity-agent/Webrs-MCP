@@ -52,7 +52,13 @@ async fn page_batch_deduplicates_io_and_preserves_direct_success_reader_failure_
         .to_vec();
     urls.push("file:///secret".to_owned());
     let pages = fetcher
-        .fetch_many_partial(&urls, Some(&ReaderCredentials::TinyFish("key".to_owned())))
+        .fetch_many_partial(
+            &urls,
+            Some(&ReaderCredentials::new(
+                web_rs::provider::Provider::Tinyfish,
+                Some("key".to_owned()),
+            )),
+        )
         .await;
     assert_eq!(pages.len(), urls.len());
     let expected = [

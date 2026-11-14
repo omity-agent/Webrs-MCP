@@ -37,25 +37,6 @@ impl PageFetcher {
         urls: &[String],
         credentials: Option<&ReaderCredentials>,
     ) -> Vec<Result<PageContent>> {
-        #[expect(
-            clippy::pattern_type_mismatch,
-            reason = "Matching borrowed reader credentials selects the TinyFish batch path without cloning API keys."
-        )]
-        match credentials {
-            Some(reader_credentials @ ReaderCredentials::TinyFish(_)) => {
-                self.fetch_many_tinyfish(urls, reader_credentials).await
-            }
-            None | Some(ReaderCredentials::Jina(_)) => {
-                let fetches = urls.iter().map(|url| self.fetch(url, credentials));
-                join_all(fetches).await
-            }
-        }
-    }
-    async fn fetch_many_tinyfish(
-        &self,
-        urls: &[String],
-        credentials: &ReaderCredentials,
-    ) -> Vec<Result<PageContent>> {
         let direct_pages = join_all(urls.iter().map(|url| self.fetch_direct(url))).await;
         let missing_urls = direct_pages
             .iter()
@@ -66,10 +47,10 @@ impl PageFetcher {
         if missing_urls.is_empty() {
             return finish_direct_pages(direct_pages);
         }
-        let reader_results = self
-            .reader
-            .read_markdown_many(&missing_urls, credentials)
-            .await;
+        let reader_results = match credentials {
+            Some(access) => self.reader.read_markdown_many(&missing_urls, access).await,
+            None => Err(Self::missing_reader_credentials_error()),
+        };
         merge_reader_pages(self, direct_pages, missing_urls, reader_results)
     }
 }
@@ -106,7 +87,7 @@ fn normalize_reader_results(
         Ok(results) if results.len() == expected => results,
         Ok(_results) => {
             let error =
-                AppError::internal("TinyFish batch response count did not match requested URLs");
+                AppError::internal("Reader batch response count did not match requested URLs");
             repeat_error(expected, &error)
         }
         Err(error) => repeat_error(expected, &error),

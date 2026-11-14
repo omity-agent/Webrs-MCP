@@ -109,6 +109,19 @@ impl SecureHttpClient {
         self.execute(request, timeout_seconds, self.max_response_bytes)
             .await
     }
+    pub(crate) async fn get_api(
+        &self,
+        url: &str,
+        headers: HeaderMap,
+        timeout_seconds: f64,
+    ) -> Result<FetchResponse> {
+        self.execute(
+            self.api.get(self.checked_url(url)?).headers(headers),
+            timeout_seconds,
+            self.max_response_bytes,
+        )
+        .await
+    }
     pub(crate) async fn post_json_checked<Payload>(
         &self,
         url: &str,

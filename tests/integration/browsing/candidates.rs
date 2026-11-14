@@ -89,7 +89,8 @@ async fn soft_404_candidates_share_one_probe_and_yield_to_the_reader() {
             }),
     )
     .await;
-    let credentials = ReaderCredentials::Jina("key".to_owned());
+    let credentials =
+        ReaderCredentials::new(web_rs::provider::Provider::Jina, Some("key".to_owned()));
     let page = fetcher(server.settings())
         .fetch(&format!("{}/page", server.address), Some(&credentials))
         .await
@@ -160,7 +161,10 @@ async fn learn_specialization_follows_redirects_without_affecting_excluded_secti
             .fetch(&format!("{}{path}", server.address), None)
             .await
             .unwrap_err();
-        assert!(error.client_message().contains("API key"), "{error}");
+        assert!(
+            error.client_message().contains("no remote fetch provider"),
+            "{error}"
+        );
     }
     assert!(
         server

@@ -52,7 +52,14 @@ async fn configured_open_delivers_full_local_content_in_json_and_xml() {
 async fn providers_use_environment_keys_and_search_defaults_to_keyless_keenable() {
     let server = LocalServer::start(
         Router::new()
-            .route("/api", post(|| async { Json(json!({"results": []})) }))
+            .route(
+                "/api",
+                post(|| async {
+                    Json(
+                        json!({"results": [], "code": 0_i64, "msg": "ok", "data": {"results": []}}),
+                    )
+                }),
+            )
             .route(
                 "/jina",
                 post(|| async { Json(json!({ "data": { "content": PAGE } })) }),
@@ -102,19 +109,69 @@ async fn providers_use_environment_keys_and_search_defaults_to_keyless_keenable(
             .unwrap(),
         "search-key"
     );
-    for (variable, route, header, expected) in [
+    for provider in ["exa", "octen", "keenable"] {
+        let output = invoke_with_env(
+            file.path(),
+            &[
+                "--search-provider",
+                provider,
+                "lookup",
+                "topic",
+                "--format",
+                "json",
+            ],
+            &[
+                ("EXA_API_KEY", "exa-key"),
+                ("OCTEN_API_KEY", "octen-key"),
+                ("KEENABLE_API_KEY", "keenable-key"),
+            ],
+        )
+        .await;
+        assert_success(&output);
+        let visits = server.visits.lock().await;
+        assert_eq!(
+            visits
+                .last()
+                .unwrap()
+                .headers
+                .get("x-api-key")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("{provider}-key")
+        );
+    }
+    for (provider, variable, route, header, expected) in [
         (
+            "jina",
             "JINA_API_KEY",
             "/jina",
             "authorization",
             "Bearer reader-key",
         ),
-        ("TINYFISH_API_KEY", "/tinyfish", "x-api-key", "reader-key"),
+        (
+            "tinyfish",
+            "TINYFISH_API_KEY",
+            "/tinyfish",
+            "x-api-key",
+            "reader-key",
+        ),
     ] {
         let output = invoke_with_env(
             file.path(),
-            &["browse", &url, "--format", "json"],
-            &[(variable, "reader-key")],
+            &[
+                "browse",
+                &url,
+                "--format",
+                "json",
+                "--fetch-provider",
+                provider,
+            ],
+            &[
+                (variable, "reader-key"),
+                ("EXA_API_KEY", "unused"),
+                ("OCTEN_API_KEY", "unused"),
+            ],
         )
         .await;
         assert_success(&output);

@@ -27,7 +27,7 @@ pub async fn run(mut config: AppConfig, options: RuntimeOptions) -> anyhow::Resu
         RuntimeCommand::Mcp(mcp) => {
             config.chunking.enabled &= !mcp.no_chunking;
             match mcp.transport {
-                Transport::Http => run_http(config).await,
+                Transport::Http => run_http(config, options.credentials).await,
                 Transport::Stdio => run_stdio(config, mcp.mode, options.credentials).await,
             }
         }
@@ -57,7 +57,11 @@ async fn run_command(
     }
     Ok(())
 }
-async fn run_http(config: AppConfig) -> anyhow::Result<()> {
+async fn run_http(mut config: AppConfig, credentials: ToolCredentials) -> anyhow::Result<()> {
+    config.providers.search = credentials.search.provider();
+    if let Some(reader) = credentials.reader {
+        config.providers.fetch = reader.provider();
+    }
     let address = SocketAddr::new(config.server.host.parse()?, config.server.port);
     let router = router(config.clone()).map_err(anyhow::Error::from)?;
     let listener = TcpListener::bind(address).await?;

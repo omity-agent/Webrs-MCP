@@ -7,6 +7,7 @@ use crate::{
     mcp::processing::{compile_patterns, find_pages, open_pages},
     models::SearchQueryResponse,
     page::reader::ReaderCredentials,
+    provider::{Credentials, ProviderSelection},
     search::SearchCredentials,
 };
 use alloc::sync::Arc;
@@ -19,10 +20,20 @@ mod runtime;
 use identity::{reader_credentials, search_credentials};
 pub(crate) use render::ToolOutput;
 use runtime::ToolRuntime;
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ToolCredentials {
     pub search: SearchCredentials,
     pub reader: Option<ReaderCredentials>,
+}
+impl ToolCredentials {
+    #[inline]
+    #[must_use]
+    pub const fn for_providers(providers: ProviderSelection) -> Self {
+        Self {
+            search: Credentials::new(providers.search, None),
+            reader: Some(Credentials::new(providers.fetch, None)),
+        }
+    }
 }
 #[derive(Clone)]
 pub struct ToolService {
@@ -33,7 +44,8 @@ pub struct ToolService {
 impl ToolService {
     #[inline]
     pub fn new(config: AppConfig) -> Result<Self> {
-        Self::new_with_credentials(config, ToolCredentials::default(), WorkMode::Response)
+        let credentials = ToolCredentials::for_providers(config.providers);
+        Self::new_with_credentials(config, credentials, WorkMode::Response)
     }
     #[inline]
     pub fn new_with_credentials(
@@ -42,7 +54,11 @@ impl ToolService {
         mode: WorkMode,
     ) -> Result<Self> {
         Ok(Self {
-            runtime: Arc::new(ToolRuntime::new(config, mode)?),
+            runtime: Arc::new(ToolRuntime::new(
+                config,
+                mode,
+                credentials.search.supports_category(),
+            )?),
             credentials,
             mode,
         })
@@ -53,22 +69,14 @@ impl ToolService {
     }
     #[must_use]
     pub(crate) fn tool(&self, name: &str) -> Option<rmcp::model::Tool> {
-        self.runtime
-            .tool(name, self.credentials.search.supports_category())
+        self.runtime.tool(name)
     }
     #[must_use]
     pub(crate) fn has_tool(&self, name: &str) -> bool {
         self.runtime.tools.iter().any(|tool| tool.name == name)
     }
-    pub(crate) fn tool_definitions(&self, headers: &HeaderMap) -> Result<Vec<rmcp::model::Tool>> {
-        let credentials = search_credentials(
-            headers,
-            &self.runtime.config.headers,
-            &self.credentials.search,
-        )?;
-        Ok(self
-            .runtime
-            .tool_definitions(credentials.supports_category()))
+    pub(crate) fn tool_definitions(&self) -> Vec<rmcp::model::Tool> {
+        self.runtime.tool_definitions()
     }
     pub(crate) async fn call(
         &self,
