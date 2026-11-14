@@ -77,7 +77,6 @@ pub(crate) fn query(text: &str) -> SearchQueryRequest {
     SearchQueryRequest {
         q: text.to_owned(),
         recency: None,
-        domains: None,
         category: None,
     }
 }

@@ -1,4 +1,4 @@
-use super::{filters, normalize_highlight};
+use super::{filters, normalize_highlight, operators::QueryFilters};
 use crate::{
     Result,
     config::SearchConfig,
@@ -9,12 +9,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ExaPayload<'request> {
-    query: &'request str,
+    query: String,
     #[serde(rename = "type")]
     search_type: &'request str,
     num_results: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     include_domains: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exclude_domains: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_published_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,11 +52,18 @@ pub(super) fn payload<'request>(
     request: &'request SearchQueryRequest,
     include_highlights: bool,
 ) -> Result<ExaPayload<'request>> {
+    let parsed = QueryFilters::parse(&request.q)?;
+    if parsed.include.len() > 1200 || parsed.exclude.len() > 1200 {
+        return Err(AppError::client(
+            "Exa accepts at most 1200 included or excluded domains.",
+        ));
+    }
     Ok(ExaPayload {
-        query: &request.q,
+        query: parsed.query,
         search_type: &config.exa.search_type,
         num_results: config.num_results,
-        include_domains: filters::domains(request.domains.as_deref())?,
+        include_domains: (!parsed.include.is_empty()).then_some(parsed.include),
+        exclude_domains: (!parsed.exclude.is_empty()).then_some(parsed.exclude),
         start_published_date: filters::since(request.recency)?
             .map(|date| date.date_naive().to_string()),
         category: request.category.as_ref().map(SearchCategory::as_str),

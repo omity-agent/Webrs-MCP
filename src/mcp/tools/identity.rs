@@ -6,24 +6,12 @@ use axum::http::HeaderMap;
 pub(super) fn search_credentials(
     headers: &HeaderMap,
     config: &HeaderConfig,
-    defaults: Option<&SearchCredentials>,
+    defaults: &SearchCredentials,
 ) -> Result<SearchCredentials> {
     let exa = api_key_header(headers, &config.exa_api_key)?;
     let octen = api_key_header(headers, &config.octen_api_key)?;
-    match (exa, octen) {
-        (Some(_exa), Some(_octen)) => Err(AppError::client(format!(
-            "Provide exactly one search API key header: {} or {}, not both.",
-            config.exa_api_key, config.octen_api_key
-        ))),
-        (Some(key), None) => Ok(SearchCredentials::Exa(key)),
-        (None, Some(key)) => Ok(SearchCredentials::Octen(key)),
-        (None, None) => defaults.cloned().ok_or_else(|| {
-            AppError::client(format!(
-                "Missing required search API key: {} or {}.",
-                config.exa_api_key, config.octen_api_key
-            ))
-        }),
-    }
+    let keenable = api_key_header(headers, &config.keenable_api_key)?;
+    Ok(SearchCredentials::from_api_keys(exa, octen, keenable)?.unwrap_or_else(|| defaults.clone()))
 }
 fn api_key_header(headers: &HeaderMap, name: &str) -> Result<Option<String>> {
     let mut values = headers.get_all(name).iter();

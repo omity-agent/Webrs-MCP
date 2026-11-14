@@ -34,6 +34,7 @@ fn binary() -> Command {
     for name in [
         environment.exa,
         environment.octen,
+        environment.keenable,
         environment.jina,
         environment.tinyfish,
     ] {

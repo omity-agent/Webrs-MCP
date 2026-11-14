@@ -11,7 +11,6 @@ pub const SEARCH_FIELDS: &[FieldSpec] = &[
         ],
     ),
     FieldSpec::new("recency", &["recencies"]),
-    FieldSpec::new("domains", &["domain", "urls", "url"]),
     FieldSpec::new("category", &["categories", "type", "class"]),
 ];
 pub const PAGE_FIELDS: &[FieldSpec] = &[FieldSpec::new("url", &["urls", "domain", "domains"])];

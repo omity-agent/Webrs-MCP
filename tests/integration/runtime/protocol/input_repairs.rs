@@ -14,7 +14,7 @@ async fn normalized_requests_reach_the_provider_with_visible_repairs_and_raw_out
             .tool(
                 "search_query",
                 &json!({"Request": {
-                    "Query": "one", "Domain": "Example.org", "Category": "Research Papers"
+                    "Query": "one site:Example.org", "Category": "Research Papers"
                 }}),
             )
             .header("x-exa-api-key", "key"),
@@ -34,7 +34,7 @@ async fn normalized_requests_reach_the_provider_with_visible_repairs_and_raw_out
     assert!(text.contains("<TITLE>\nA&B <title>\n</TITLE>"));
     assert!(text.contains("<HIGHLIGHT>\nraw <match> & text\n</HIGHLIGHT>"));
     let warnings = reply.list("/result/structuredContent/warning");
-    for fragment in ["requests", "domains", "research paper"] {
+    for fragment in ["requests", "research paper"] {
         assert!(
             warnings
                 .iter()

@@ -1,18 +1,8 @@
 use crate::{Result, error::AppError};
 use chrono::{DateTime, Days, Utc};
 use url::Url;
-pub(super) fn domains(values: Option<&[String]>) -> Result<Option<Vec<String>>> {
-    let Some(entries) = values else {
-        return Ok(None);
-    };
-    let normalized = entries
-        .iter()
-        .map(|value| domain(value))
-        .collect::<Result<Vec<_>>>()?;
-    Ok((!normalized.is_empty()).then_some(normalized))
-}
-fn domain(value: &str) -> Result<String> {
-    let trimmed = value.trim();
+pub(super) fn domain(value: &str) -> Result<String> {
+    let trimmed = value.trim_matches(['"', '\'']);
     let input = if trimmed.contains("://") {
         trimmed.to_owned()
     } else {
@@ -25,10 +15,24 @@ fn domain(value: &str) -> Result<String> {
             "Search domains require HTTP or HTTPS URLs.",
         ));
     }
-    parsed
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(AppError::client(
+            "Invalid site: filter; use a hostname or domain path.",
+        ));
+    }
+    let host = parsed
         .host_str()
         .map(str::to_ascii_lowercase)
-        .ok_or_else(|| AppError::client("Search domain has no hostname."))
+        .ok_or_else(|| AppError::client("Search domain has no hostname."))?;
+    Ok(format!("{host}{}", parsed.path().trim_end_matches('/')))
+}
+pub(super) fn host_only(domain: &str) -> bool {
+    !domain.contains(['/', '*', ':'])
 }
 pub(super) fn since(recency: Option<u64>) -> Result<Option<DateTime<Utc>>> {
     recency

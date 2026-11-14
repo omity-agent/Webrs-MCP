@@ -5,7 +5,7 @@ mod subcommands;
 use crate::{config::AppConfig, error::AppError, mcp::tools::ToolCredentials};
 use clap::{CommandFactory as _, FromArgMatches as _, Parser, ValueEnum};
 use clap_builder::{Arg, ArgAction, Command, Error};
-use oneshot::{Invocation, SingleRequest};
+use oneshot::Invocation;
 use std::{ffi::OsString, path::PathBuf};
 pub type McpOptions = serving::McpOptions;
 #[derive(Clone, Debug)]
@@ -61,9 +61,10 @@ impl Cli {
             .subcommand(serving::definition())
             .subcommands(subcommands::definitions(&config.tools))
             .after_help(format!(
-                "API key environment variables (CLI and stdio MCP only):\n  {} or {} (search)\n  {} or {} (remote reader)\nHTTP MCP accepts API keys only through request headers.",
+                "API key environment variables (CLI and stdio MCP only):\n  {}, {} or {} (search; at most one)\n  {} or {} (remote reader)\nHTTP MCP accepts API keys only through request headers.",
                 config.environment.exa,
                 config.environment.octen,
+                config.environment.keenable,
                 config.environment.jina,
                 config.environment.tinyfish,
             ))
@@ -128,20 +129,6 @@ impl Cli {
         } else {
             access::credentials(&config.environment)?
         };
-        if credentials.search.is_none()
-            && matches!(
-                command,
-                RuntimeCommand::Tool(Invocation {
-                    request: SingleRequest::Search(_),
-                    format: _,
-                })
-            )
-        {
-            return Err(AppError::config(format!(
-                "Missing search API key: set {} or {}.",
-                config.environment.exa, config.environment.octen
-            )));
-        }
         let options = RuntimeOptions {
             command,
             credentials,

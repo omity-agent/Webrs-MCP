@@ -21,18 +21,13 @@ pub(super) fn credentials(config: &EnvironmentConfig) -> Result<ToolCredentials>
         reader,
     })
 }
-fn search_credentials(config: &EnvironmentConfig) -> Result<Option<SearchCredentials>> {
+fn search_credentials(config: &EnvironmentConfig) -> Result<SearchCredentials> {
     let exa = api_key(&config.exa)?;
     let octen = api_key(&config.octen)?;
-    match (exa, octen) {
-        (Some(_exa), Some(_octen)) => Err(AppError::config(format!(
-            "Set at most one search API key: {} or {}.",
-            config.exa, config.octen
-        ))),
-        (Some(key), None) => Ok(Some(SearchCredentials::Exa(key))),
-        (None, Some(key)) => Ok(Some(SearchCredentials::Octen(key))),
-        (None, None) => Ok(None),
-    }
+    let keenable = api_key(&config.keenable)?;
+    SearchCredentials::from_api_keys(exa, octen, keenable)
+        .map(Option::unwrap_or_default)
+        .map_err(|error| AppError::config(error.client_message()))
 }
 fn api_key(name: &str) -> Result<Option<String>> {
     match std::env::var(name) {

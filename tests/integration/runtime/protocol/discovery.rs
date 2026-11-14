@@ -88,7 +88,7 @@ async fn discovery_and_tool_schemas_follow_configuration_in_json_and_sse_without
         );
         assert!(handshake.pointer("/result/ttlMs").is_none());
         assert_eq!(stateless.at("/result/ttlMs"), &json!(72_000_u64));
-        assert_eq!(stateless.at("/result/cacheScope"), &json!("public"));
+        assert_eq!(stateless.at("/result/cacheScope"), &json!("private"));
         let tools = stateless.list("/result/tools");
         assert_eq!(
             tools
@@ -115,6 +115,24 @@ async fn discovery_and_tool_schemas_follow_configuration_in_json_and_sse_without
             if tool.get("name") == Some(&json!("browse")) {
                 let input = sonic_rs::to_string(tool.get("inputSchema").unwrap()).unwrap();
                 assert_eq!(input.contains("\"chunk\""), chunking, "{input}");
+            }
+        }
+        for (key, category) in [
+            ("x-exa-api-key", true),
+            ("x-octen-api-key", false),
+            ("x-keenable-api-key", false),
+        ] {
+            let listed = response_as(
+                endpoint.post(&modern, STATELESS).header(key, "test-key"),
+                StatusCode::OK,
+                json_response,
+            )
+            .await;
+            let properties =
+                listed.at("/result/tools/0/inputSchema/properties/requests/items/properties");
+            assert_eq!(properties.get("category").is_some(), category);
+            for field in ["domains", "include_domains", "exclude_domains"] {
+                assert!(properties.get(field).is_none());
             }
         }
     }

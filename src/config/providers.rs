@@ -7,6 +7,7 @@ pub struct SearchConfig {
     pub num_results: u32,
     pub exa: ExaConfig,
     pub octen: OctenConfig,
+    pub keenable: KeenableConfig,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +26,18 @@ pub struct OctenConfig {
     pub highlights_max_tokens: u32,
     pub format: String,
     pub safesearch: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeenableConfig {
+    pub endpoint: String,
+    pub public_endpoint: String,
+    pub app_title: String,
+    pub mode: String,
+    pub snippet_max_length: u32,
+    pub disable_cards: bool,
+    pub safety_mode: String,
+    pub max_retries: u32,
 }
 impl SearchConfig {
     pub(super) fn validate(&self) -> Result<()> {
@@ -58,6 +71,40 @@ impl SearchConfig {
         if !matches!(self.octen.safesearch.as_str(), "strict" | "off") {
             return Err(AppError::config(
                 "search.octen.safesearch must be strict or off",
+            ));
+        }
+        self.keenable.validate()?;
+        Ok(())
+    }
+}
+impl KeenableConfig {
+    fn validate(&self) -> Result<()> {
+        validation::endpoint(&self.endpoint, "search.keenable.endpoint")?;
+        validation::endpoint(&self.public_endpoint, "search.keenable.public_endpoint")?;
+        if self.app_title.trim().is_empty() {
+            return Err(AppError::config(
+                "search.keenable.app_title must not be empty",
+            ));
+        }
+        validation::header_value(&self.app_title, "search.keenable.app_title")?;
+        if !matches!(self.mode.as_str(), "pro" | "realtime") {
+            return Err(AppError::config(
+                "search.keenable.mode must be pro or realtime",
+            ));
+        }
+        if !(180..=10_000).contains(&self.snippet_max_length) {
+            return Err(AppError::config(
+                "search.keenable.snippet_max_length must be between 180 and 10000",
+            ));
+        }
+        if !matches!(self.safety_mode.as_str(), "off" | "moderate" | "strict") {
+            return Err(AppError::config(
+                "search.keenable.safety_mode must be off, moderate or strict",
+            ));
+        }
+        if self.disable_cards && self.safety_mode != "off" {
+            return Err(AppError::config(
+                "search.keenable.disable_cards requires safety_mode off",
             ));
         }
         Ok(())

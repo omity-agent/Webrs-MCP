@@ -65,11 +65,8 @@ impl ToolService {
             .map(|index| PathBuf::from(index.to_string()))
             .collect::<Vec<_>>();
         invocation.prepare(request_directories.iter()).await?;
-        let search_key = search_credentials(
-            headers,
-            &self.config().headers,
-            self.credentials.search.as_ref(),
-        )?;
+        let search_key =
+            search_credentials(headers, &self.config().headers, &self.credentials.search)?;
         let batch = self
             .runtime
             .search

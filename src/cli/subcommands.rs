@@ -15,8 +15,6 @@ struct SearchInput {
     q: String,
     # [arg (long , value_parser = clap :: value_parser ! (u64) . range (1 ..))]
     recency: Option<u64>,
-    # [arg (long , value_delimiter = ',' , value_parser = clap :: builder :: NonEmptyStringValueParser :: new ())]
-    domains: Vec<String>,
     #[arg(long, value_enum)]
     category: Option<SearchCategory>,
     #[command(flatten)]
@@ -47,7 +45,6 @@ pub(super) fn invocation(
                 request: SingleRequest::Search(SearchQueryRequest {
                     q: input.q,
                     recency: input.recency,
-                    domains: (!input.domains.is_empty()).then_some(input.domains),
                     category: input.category,
                 }),
                 format: input.presentation.format,

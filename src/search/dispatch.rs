@@ -1,4 +1,4 @@
-use super::{SearchCredentials, exa, octen};
+use super::{SearchCredentials, exa, keenable, octen, throttling};
 use crate::{
     Result,
     config::{AppConfig, SearchConfig},
@@ -61,15 +61,22 @@ impl SearchClient {
         credentials: &SearchCredentials,
         include_highlights: bool,
     ) -> Result<HeaderMap> {
-        let key = credentials.api_key();
-        if key.trim().is_empty() {
-            return Err(AppError::client("Search API key must not be empty."));
-        }
-        let mut value = HeaderValue::from_str(key)
-            .map_err(|error| AppError::client(format!("Invalid search API key header: {error}")))?;
-        value.set_sensitive(true);
         let mut headers = HeaderMap::new();
-        headers.insert("x-api-key", value);
+        if let Some(key) = credentials.api_key() {
+            if key.trim().is_empty() {
+                return Err(AppError::client("Search API key must not be empty."));
+            }
+            let mut value = HeaderValue::from_str(key).map_err(|error| {
+                AppError::client(format!("Invalid search API key header: {error}"))
+            })?;
+            value.set_sensitive(true);
+            headers.insert("x-api-key", value);
+        }
+        if matches!(credentials, SearchCredentials::Keenable(_)) {
+            let title = HeaderValue::from_str(&self.config.keenable.app_title)
+                .map_err(|error| AppError::config(format!("search.keenable.app_title: {error}")))?;
+            headers.insert("x-keenable-title", title);
+        }
         if include_highlights && matches!(credentials, SearchCredentials::Exa(_)) {
             let beta = HeaderValue::from_str(&self.config.exa.dynamic_highlights_beta).map_err(
                 |error| AppError::config(format!("search.exa.dynamic_highlights_beta: {error}")),
@@ -98,15 +105,37 @@ impl SearchClient {
                 let body = self
                     .send(&self.config.octen.endpoint, headers, &payload, "Octen")
                     .await?;
-                let (results, mut warnings) = octen::decode(&body)?;
-                if request.category.is_some() {
-                    warnings.push(
-                        "Octen does not support category; the filter was ignored.".to_owned(),
-                    );
-                }
-                Ok((results, warnings))
+                octen::decode(&body)
+            }
+            SearchCredentials::Keenable(_) => {
+                let payload = keenable::payload(&self.config, request)?;
+                let config = &self.config.keenable;
+                let endpoint = if credentials.api_key().is_some() {
+                    &config.endpoint
+                } else {
+                    &config.public_endpoint
+                };
+                let body = throttling::send(
+                    &self.http,
+                    endpoint,
+                    headers,
+                    &payload,
+                    self.timeout_seconds,
+                    config.max_retries,
+                )
+                .await?;
+                Ok((keenable::decode(&body)?, Warnings::new()))
             }
         }
+        .map(|(results, mut warnings)| {
+            if request.category.is_some() && !matches!(credentials, SearchCredentials::Exa(_)) {
+                warnings.push(format!(
+                    "{} does not support category; the filter was ignored.",
+                    credentials.provider_name()
+                ));
+            }
+            (results, warnings)
+        })
     }
     async fn send<Payload>(
         &self,

@@ -49,9 +49,10 @@ async fn configured_open_delivers_full_local_content_in_json_and_xml() {
     );
 }
 #[tokio::test]
-async fn remote_readers_use_api_keys_from_environment_variables() {
+async fn providers_use_environment_keys_and_search_defaults_to_keyless_keenable() {
     let server = LocalServer::start(
         Router::new()
+            .route("/api", post(|| async { Json(json!({"results": []})) }))
             .route(
                 "/jina",
                 post(|| async { Json(json!({ "data": { "content": PAGE } })) }),
@@ -73,6 +74,34 @@ async fn remote_readers_use_api_keys_from_environment_variables() {
     settings.tinyfish.endpoint = format!("{}/tinyfish", server.address);
     let file = settings_file(&settings);
     let url = format!("{}/missing", server.address);
+    for environment in [vec![], vec![("KEENABLE_API_KEY", "search-key")]] {
+        let output = invoke_with_env(
+            file.path(),
+            &["lookup", "topic", "--format", "json"],
+            &environment,
+        )
+        .await;
+        assert_success(&output);
+    }
+    let search_calls = server.visits.lock().await.clone();
+    assert_eq!(search_calls.len(), 2);
+    assert!(
+        search_calls
+            .first()
+            .unwrap()
+            .headers
+            .get("x-api-key")
+            .is_none()
+    );
+    assert_eq!(
+        search_calls
+            .last()
+            .unwrap()
+            .headers
+            .get("x-api-key")
+            .unwrap(),
+        "search-key"
+    );
     for (variable, route, header, expected) in [
         (
             "JINA_API_KEY",

@@ -13,7 +13,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 #[tokio::test]
-async fn http_mcp_requires_request_headers_even_when_environment_keys_are_present() {
+async fn http_mcp_selects_public_search_or_request_keys_without_reading_environment_keys() {
     let upstream = LocalServer::start(
         Router::new().route("/api", post(|| async { Json(json!({ "results": [] })) })),
     )
@@ -32,6 +32,7 @@ async fn http_mcp_requires_request_headers_even_when_environment_keys_are_presen
         &[
             ("EXA_API_KEY", "env-exa"),
             ("OCTEN_API_KEY", "env-octen"),
+            ("KEENABLE_API_KEY", "env-keenable"),
             ("JINA_API_KEY", ""),
         ],
     );
@@ -57,8 +58,19 @@ async fn http_mcp_requires_request_headers_even_when_environment_keys_are_presen
     .await
     .unwrap();
     for (name, headers, failed) in [
-        ("lookup", vec![], true),
+        ("lookup", vec![], false),
         ("lookup", vec![("x-exa-api-key", "request-key")], false),
+        (
+            "lookup",
+            vec![("x-keenable-api-key", "request-keen")],
+            false,
+        ),
+        ("lookup", vec![("x-keenable-api-key", "")], true),
+        (
+            "lookup",
+            vec![("x-exa-api-key", "exa"), ("x-keenable-api-key", "keen")],
+            true,
+        ),
         ("lookup", vec![("x-exa-api-key", "")], true),
         (
             "lookup",
@@ -111,13 +123,20 @@ async fn http_mcp_requires_request_headers_even_when_environment_keys_are_presen
         let reply: Value = sonic_rs::from_str(&text).unwrap();
         assert_eq!(reply.at("/result/isError"), &json!(failed), "{reply}");
     }
-    assert_eq!(upstream.uris().await.len(), 1);
+    assert_eq!(upstream.uris().await.len(), 3);
     let visits = upstream.visits.lock().await;
-    assert_eq!(visits.len(), 1);
-    assert_eq!(
-        visits.first().unwrap().headers.get("x-api-key").unwrap(),
-        "request-key"
-    );
+    for (visit, expected) in visits
+        .iter()
+        .zip([None, Some("request-key"), Some("request-keen")])
+    {
+        assert_eq!(
+            visit
+                .headers
+                .get("x-api-key")
+                .map(|key| key.to_str().unwrap()),
+            expected
+        );
+    }
     drop(visits);
     child.kill().await.unwrap();
 }

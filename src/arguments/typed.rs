@@ -15,8 +15,8 @@ use crate::{
 };
 use sonic_rs::Value;
 use validation::{
-    integer_value, is_empty, optional_category, optional_string_list, optional_usize,
-    required_http_url, required_string, required_usize,
+    integer_value, is_empty, optional_category, optional_usize, required_http_url, required_string,
+    required_usize,
 };
 mod validation;
 #[inline]
@@ -32,7 +32,6 @@ pub fn search_arguments(raw: Option<Value>) -> Result<Normalized<SearchQueryArgu
                 .map_err(|_overflow| {
                     AppError::client("Invalid request: requests[].recency is too large")
                 })?,
-            domains: optional_string_list(map, "domains", &format!("requests[{index}].domains"))?,
             category: optional_category(map, &format!("requests[{index}].category"))?,
         });
     }

@@ -1,4 +1,4 @@
-use super::{filters, normalize_highlight};
+use super::{filters, normalize_highlight, operators::QueryFilters};
 use crate::{
     Result,
     config::SearchConfig,
@@ -10,10 +10,12 @@ use chrono::SecondsFormat;
 use serde::{Deserialize, Serialize};
 #[derive(Serialize)]
 pub(super) struct OctenPayload<'request> {
-    query: &'request str,
+    query: String,
     count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     include_domains: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exclude_domains: Option<Vec<String>>,
     time_basis: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_time: Option<String>,
@@ -59,23 +61,35 @@ pub(super) fn payload<'request>(
     request: &'request SearchQueryRequest,
     include_highlights: bool,
 ) -> Result<OctenPayload<'request>> {
-    if request.q.chars().count() > 500 {
+    let extracted = QueryFilters::parse(&request.q)?;
+    let parsed = if extracted
+        .include
+        .iter()
+        .chain(&extracted.exclude)
+        .all(|domain| filters::host_only(domain))
+    {
+        extracted
+    } else {
+        QueryFilters::plain(&request.q)
+    };
+    if parsed.query.chars().count() > 500 {
         return Err(AppError::client(
             "Octen query exceeds the 500-character limit.",
         ));
     }
-    let include_domains = filters::domains(request.domains.as_deref())?;
-    if let Some(domains) = include_domains.as_ref()
-        && (domains.len() > 1200 || domains.iter().any(|domain| domain.len() > 60))
+    if [&parsed.include, &parsed.exclude]
+        .iter()
+        .any(|domains| domains.len() > 1200 || domains.iter().any(|domain| domain.len() > 60))
     {
         return Err(AppError::client(
             "Octen accepts at most 1200 domains of at most 60 characters each.",
         ));
     }
     Ok(OctenPayload {
-        query: &request.q,
+        query: parsed.query,
         count: config.num_results,
-        include_domains,
+        include_domains: (!parsed.include.is_empty()).then_some(parsed.include),
+        exclude_domains: (!parsed.exclude.is_empty()).then_some(parsed.exclude),
         time_basis: "published",
         start_time: filters::since(request.recency)?
             .map(|date| date.to_rfc3339_opts(SecondsFormat::Secs, true)),

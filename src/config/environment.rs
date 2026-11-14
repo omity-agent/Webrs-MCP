@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub struct EnvironmentConfig {
     pub exa: String,
     pub octen: String,
+    pub keenable: String,
     pub jina: String,
     pub tinyfish: String,
 }
@@ -13,6 +14,7 @@ impl EnvironmentConfig {
         let entries = [
             ("environment.exa", self.exa.as_str()),
             ("environment.octen", self.octen.as_str()),
+            ("environment.keenable", self.keenable.as_str()),
             ("environment.jina", self.jina.as_str()),
             ("environment.tinyfish", self.tinyfish.as_str()),
         ];

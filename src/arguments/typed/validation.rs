@@ -39,29 +39,6 @@ pub(super) fn optional_usize(map: &RequestMap, field: &str, path: &str) -> Resul
     }
     positive_usize(value, path).map(Some)
 }
-pub(super) fn optional_string_list(
-    map: &RequestMap,
-    field: &str,
-    path: &str,
-) -> Result<Option<Vec<String>>> {
-    let Some(value) = map.get(field) else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    if let Some(array) = value.as_array() {
-        let mut items = Vec::with_capacity(array.len());
-        for (index, item) in array.iter().enumerate() {
-            if item.is_null() {
-                continue;
-            }
-            items.push(value_string(item, &format!("{path}[{index}]"))?);
-        }
-        return Ok(Some(items));
-    }
-    value_string(value, path).map(|item| Some(vec![item]))
-}
 pub(super) fn optional_category(map: &RequestMap, path: &str) -> Result<Option<SearchCategory>> {
     let Some(value) = map.get("category") else {
         return Ok(None);

@@ -21,7 +21,7 @@ pub(crate) use render::ToolOutput;
 use runtime::ToolRuntime;
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ToolCredentials {
-    pub search: Option<SearchCredentials>,
+    pub search: SearchCredentials,
     pub reader: Option<ReaderCredentials>,
 }
 #[derive(Clone)]
@@ -53,15 +53,22 @@ impl ToolService {
     }
     #[must_use]
     pub(crate) fn tool(&self, name: &str) -> Option<rmcp::model::Tool> {
-        self.runtime.tool(name)
+        self.runtime
+            .tool(name, self.credentials.search.supports_category())
     }
     #[must_use]
     pub(crate) fn has_tool(&self, name: &str) -> bool {
         self.runtime.tools.iter().any(|tool| tool.name == name)
     }
-    #[must_use]
-    pub(crate) fn tool_definitions(&self) -> Vec<rmcp::model::Tool> {
-        self.runtime.tool_definitions()
+    pub(crate) fn tool_definitions(&self, headers: &HeaderMap) -> Result<Vec<rmcp::model::Tool>> {
+        let credentials = search_credentials(
+            headers,
+            &self.runtime.config.headers,
+            &self.credentials.search,
+        )?;
+        Ok(self
+            .runtime
+            .tool_definitions(credentials.supports_category()))
     }
     pub(crate) async fn call(
         &self,
@@ -93,7 +100,7 @@ impl ToolService {
         let credentials = search_credentials(
             headers,
             &self.runtime.config.headers,
-            self.credentials.search.as_ref(),
+            &self.credentials.search,
         )?;
         let batch = self
             .runtime

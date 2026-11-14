@@ -48,6 +48,12 @@ impl LocalServer {
         let endpoint = format!("{}/api", self.address);
         settings.search.exa.endpoint.clone_from(&endpoint);
         settings.search.octen.endpoint.clone_from(&endpoint);
+        settings.search.keenable.endpoint.clone_from(&endpoint);
+        settings
+            .search
+            .keenable
+            .public_endpoint
+            .clone_from(&endpoint);
         settings.jina.endpoint.clone_from(&endpoint);
         settings.tinyfish.endpoint = endpoint;
         settings

@@ -17,6 +17,7 @@ pub struct ServerConfig {
 pub struct HeaderConfig {
     pub exa_api_key: String,
     pub octen_api_key: String,
+    pub keenable_api_key: String,
     pub jina_api_key: String,
     pub tinyfish_api_key: String,
 }
@@ -122,6 +123,7 @@ impl AppConfig {
     #[inline]
     pub fn validate(&self) -> Result<()> {
         self.tools.validate()?;
+        self.protocol.validate()?;
         self.environment.validate()?;
         self.search.validate()?;
         validation::positive(&self.chunking.chunk_tokens, "chunking.chunk_tokens")?;
@@ -161,6 +163,7 @@ impl AppConfig {
         validation::header_value(&self.http.user_agent, "http.user_agent")?;
         validation::header_name(&self.headers.exa_api_key, "headers.exa_api_key")?;
         validation::header_name(&self.headers.octen_api_key, "headers.octen_api_key")?;
+        validation::header_name(&self.headers.keenable_api_key, "headers.keenable_api_key")?;
         validation::header_name(&self.headers.jina_api_key, "headers.jina_api_key")?;
         validation::header_name(&self.headers.tinyfish_api_key, "headers.tinyfish_api_key")?;
         validation::endpoint(&self.jina.endpoint, "jina.endpoint")?;

@@ -13,16 +13,6 @@ pub(super) fn search(raw: Option<Value>) -> Result<FilesystemSearchArguments> {
         if request.q.trim().is_empty() {
             return Err(invalid(format!("requests[{index}].q must not be empty")));
         }
-        if let Some(domains) = request.domains.as_deref() {
-            for domain_entry in domains.iter().enumerate() {
-                if domain_entry.1.trim().is_empty() {
-                    return Err(invalid(format!(
-                        "requests[{index}].domains[{}] must not be empty",
-                        domain_entry.0
-                    )));
-                }
-            }
-        }
     }
     Ok(arguments)
 }

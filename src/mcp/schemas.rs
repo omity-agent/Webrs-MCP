@@ -11,21 +11,28 @@ use crate::{
 };
 use alloc::sync::Arc;
 use rmcp::model::{JsonObject, Tool};
-use schemars::{JsonSchema, generate::SchemaSettings, schema_for, transform::RestrictFormats};
+use schemars::{JsonSchema, generate::SchemaSettings, transform::RestrictFormats};
 #[inline]
-pub fn tools(names: &ToolNames, mode: WorkMode, chunking: bool) -> Result<Vec<Tool>> {
+pub fn tools(
+    names: &ToolNames,
+    mode: WorkMode,
+    chunking: bool,
+    supports_category: bool,
+) -> Result<Vec<Tool>> {
     if mode == WorkMode::Filesystem {
         return Ok(vec![
-            tool::<FilesystemSearchArguments, FilesystemResponse>(
+            search_tool::<FilesystemSearchArguments, FilesystemResponse>(
                 &names.search_query,
                 "Search for pages.",
+                supports_category,
             )?,
             tool::<FilesystemOpenArguments, FilesystemResponse>(&names.open, "Fetch the pages.")?,
         ]);
     }
-    let search = tool::<SearchQueryArguments, SearchQueryResponse>(
+    let search = search_tool::<SearchQueryArguments, SearchQueryResponse>(
         &names.search_query,
         "返回标题、日期、URL 与高亮内容。",
+        supports_category,
     )?;
     let (open, find) = if chunking {
         (
@@ -51,6 +58,28 @@ pub fn tools(names: &ToolNames, mode: WorkMode, chunking: bool) -> Result<Vec<To
         )
     };
     Ok(vec![search, open, find])
+}
+fn search_tool<I, O>(name: &str, description: &'static str, supports_category: bool) -> Result<Tool>
+where
+    I: JsonSchema,
+    O: JsonSchema,
+{
+    let mut definition = tool::<I, O>(name, description)?;
+    if !supports_category {
+        let mut input = rmcp::serde_json::Value::Object((*definition.input_schema).clone());
+        let query_properties = input
+            .pointer_mut("/properties/requests/items/properties")
+            .ok_or_else(|| AppError::internal("Search schema is missing query properties"))?;
+        let properties = query_properties
+            .as_object_mut()
+            .ok_or_else(|| AppError::internal("Search query properties must be an object"))?;
+        properties.remove("category");
+        let rmcp::serde_json::Value::Object(schema) = input else {
+            return Err(AppError::internal("Search schema must be an object"));
+        };
+        definition.input_schema = Arc::new(schema);
+    }
+    Ok(definition)
 }
 fn tool<I, O>(name: &str, description: &'static str) -> Result<Tool>
 where
@@ -93,7 +122,10 @@ fn schema_object<T>() -> Result<JsonObject>
 where
     T: JsonSchema,
 {
-    let value = rmcp::serde_json::to_value(schema_for!(T))
+    let settings =
+        SchemaSettings::draft2020_12().with(|settings| settings.inline_subschemas = true);
+    let schema = settings.into_generator().into_root_schema_for::<T>();
+    let value = rmcp::serde_json::to_value(schema)
         .map_err(|error| AppError::internal(format!("failed to build tool schema: {error}")))?;
     match value {
         rmcp::serde_json::Value::Object(object) => Ok(object),

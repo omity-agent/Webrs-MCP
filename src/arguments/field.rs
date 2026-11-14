@@ -1,6 +1,6 @@
 use crate::arguments::{aliases, singleton::single_valid_string, support::parse_json_container};
 use crate::warnings::Warnings;
-use sonic_rs::{JsonContainerTrait as _, JsonValueTrait as _, Value};
+use sonic_rs::{JsonValueTrait as _, Value};
 pub(crate) fn normalize_field(
     name: &str,
     value: Value,
@@ -14,13 +14,8 @@ pub(crate) fn normalize_field(
     if name == "category" {
         return normalize_category(parsed, warnings, path);
     }
-    if name == "domains" && !parsed.is_null() && parsed.as_array().is_none() {
-        warnings.push_unique(format!("pass \"{path}\" as an array"));
-    }
     if name == "q" {
-        let query = normalize_text(parsed);
-        warn_site_query(&query, warnings, path);
-        return query;
+        return normalize_text(parsed);
     }
     parsed
 }
@@ -63,14 +58,4 @@ fn normalize_category(value: Value, warnings: &mut Warnings, path: &str) -> Valu
         ));
     }
     Value::from(category)
-}
-fn warn_site_query(value: &Value, warnings: &mut Warnings, path: &str) {
-    let Some(text) = value.as_str() else {
-        return;
-    };
-    if text.to_ascii_lowercase().contains("site:") {
-        warnings.push_unique(format!(
-            "use \"domains\" instead of site: syntax in \"{path}\""
-        ));
-    }
 }

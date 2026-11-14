@@ -18,6 +18,7 @@ pub type JinaViewportConfig = types::JinaViewportConfig;
 pub type ProtocolConfig = protocol::ProtocolConfig;
 pub type ExaConfig = providers::ExaConfig;
 pub type OctenConfig = providers::OctenConfig;
+pub type KeenableConfig = providers::KeenableConfig;
 pub type SearchConfig = providers::SearchConfig;
 pub type ServerConfig = types::ServerConfig;
 pub type SsrfConfig = types::SsrfConfig;
