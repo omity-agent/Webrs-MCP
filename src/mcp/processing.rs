@@ -46,6 +46,7 @@ pub(crate) async fn find_pages(
                 async move {
                     pool.run(move || {
                         let mut page_warnings = Warnings::new();
+                        page_warnings.extend(page.warnings.iter().cloned());
                         let snippet_tokens = snippet_tokens_for_request(
                             requested_snippet_tokens,
                             request_index,
@@ -111,9 +112,7 @@ fn snippet_tokens_for_request(
     chunk_limit: Option<usize>,
     default_snippet_tokens: usize,
 ) -> usize {
-    let Some(value) = requested else {
-        return default_snippet_tokens;
-    };
+    let value = requested.unwrap_or(default_snippet_tokens);
     if let Some(limit) = chunk_limit
         && value > limit
     {

@@ -1,14 +1,11 @@
-use super::acceptance::receive;
+use super::super::acceptance::receive;
 use crate::assertions::JsonProbe as _;
-use crate::listener::LocalServer;
-use alloc::sync::Arc;
+use crate::{factories::TestConfig as _, listener::LocalServer};
 use axum::{Json, Router, http::StatusCode, routing::get};
 use rmcp::serde_json::{Value, json};
 use web_rs::{
     config,
     direct::{ResponseFormat, resolve_direct_fetch_target},
-    net::secure_client,
-    page::PageFetcher,
 };
 #[tokio::test]
 async fn source_routing_preserves_raw_paths_and_registry_content_priorities() {
@@ -37,10 +34,7 @@ async fn source_routing_preserves_raw_paths_and_registry_content_priorities() {
     let mut settings = server.settings();
     settings.direct_fetch.npm_hosts = vec!["127.0.0.1".to_owned()];
     settings.direct_fetch.npm_registry_url_prefix = format!("{}/registry/", server.address);
-    let fetcher = PageFetcher::new(
-        Arc::new(settings.clone()),
-        secure_client(&settings.http, &settings.ssrf).unwrap(),
-    );
+    let fetcher = settings.page_fetcher();
     let page = fetcher
         .fetch(&format!("{}/package/@types/node", server.address), None)
         .await

@@ -15,6 +15,12 @@ pub enum AppError {
     Internal(String),
 }
 impl AppError {
+    pub(crate) fn into_tool_error(self) -> Result<String, Self> {
+        match self {
+            Self::Client(message) => Ok(message),
+            error @ (Self::Config(_) | Self::Upstream(_) | Self::Internal(_)) => Err(error),
+        }
+    }
     #[inline]
     #[must_use]
     pub fn client<Message>(message: Message) -> Self
@@ -90,7 +96,7 @@ pub fn http_service_error(service: &str, status_code: u16) -> AppError {
         ));
     }
     if status_code == 429 {
-        return AppError::client(format!(
+        return AppError::upstream(format!(
             "{service} rate limit was reached. Retry later or use another API key."
         ));
     }
@@ -99,7 +105,12 @@ pub fn http_service_error(service: &str, status_code: u16) -> AppError {
             "{service} rejected the request with HTTP {status_code}."
         ));
     }
-    AppError::client(format!(
+    let message = format!(
         "{service} returned HTTP {status_code}. Retry later or contact the upstream service."
-    ))
+    );
+    if status_code >= 500 {
+        AppError::upstream(message)
+    } else {
+        AppError::client(message)
+    }
 }

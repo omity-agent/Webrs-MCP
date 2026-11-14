@@ -72,7 +72,7 @@ pub(super) async fn read(
             "success" => texts.remove(&status.id).flatten().ok_or_else(|| {
                 AppError::upstream(format!("Exa Contents returned no text for {}.", status.id))
             }),
-            "error" => Err(AppError::upstream(format!(
+            "error" => Err(AppError::client(format!(
                 "Exa could not fetch {}: {}.",
                 status.id,
                 status.error.map_or_else(

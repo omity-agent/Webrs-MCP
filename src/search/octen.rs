@@ -104,7 +104,7 @@ pub(super) fn payload<'request>(
 }
 pub(super) fn decode(body: &[u8]) -> Result<(Vec<SearchResult>, Warnings)> {
     let response: Response = sonic_rs::from_slice(body)
-        .map_err(|error| AppError::client(format!("Octen returned malformed JSON: {error}")))?;
+        .map_err(|error| AppError::upstream(format!("Octen returned malformed JSON: {error}")))?;
     if response.code != 0 {
         return Err(AppError::client(format!(
             "Octen returned code {}: {} (request_id: {}).",
@@ -115,7 +115,7 @@ pub(super) fn decode(body: &[u8]) -> Result<(Vec<SearchResult>, Warnings)> {
     }
     let data = response
         .data
-        .ok_or_else(|| AppError::client("Octen success response is missing data."))?;
+        .ok_or_else(|| AppError::upstream("Octen success response is missing data."))?;
     let mut warnings = Warnings::new();
     if let Some(warning) = response
         .meta

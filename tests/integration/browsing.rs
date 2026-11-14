@@ -1,10 +1,7 @@
-#[cfg(test)]
 mod acceptance;
-#[cfg(test)]
 mod candidates;
-#[cfg(test)]
-mod decoded_sources;
-#[cfg(test)]
+mod formats;
+mod manuscripts;
 mod metadata_stripping;
-#[cfg(test)]
 mod order_restoration;
+mod recovery;

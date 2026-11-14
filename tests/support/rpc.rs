@@ -4,31 +4,25 @@ use crate::{
 };
 use core::time::Duration;
 use reqwest::{Client, RequestBuilder, StatusCode};
-use rmcp::serde_json::{Value, json};
+use rmcp::{
+    model::ProtocolVersion,
+    serde_json::{Value, json},
+};
 use web_rs::{app, config::AppConfig};
 pub(crate) struct Endpoint {
     pub server: LocalServer,
     pub client: Client,
+    pub json_response: bool,
 }
 impl Endpoint {
     pub fn tool(&self, name: &str, arguments: &Value) -> RequestBuilder {
-        self.post(
-            &request(
-                STATELESS,
-                "tools/call",
-                json!({
-                "name": name, "arguments": arguments
-                    }),
-            ),
-            STATELESS,
-        )
+        let params = json!({"name": name, "arguments": arguments});
+        self.post(&request(STATELESS, "tools/call", params), STATELESS)
     }
     pub async fn configured(settings: AppConfig) -> Self {
-        Self::listen(app::router(settings).unwrap()).await
-    }
-    pub async fn listen(router: axum::Router) -> Self {
         Self {
-            server: LocalServer::start(router).await,
+            json_response: settings.server.json_response,
+            server: LocalServer::start(app::router(settings).unwrap()).await,
             client: Client::builder()
                 .no_proxy()
                 .timeout(Duration::from_secs(10))
@@ -43,7 +37,7 @@ impl Endpoint {
             .header("accept", "application/json, text/event-stream")
             .header("mcp-protocol-version", version)
             .json(body);
-        if version == STATELESS {
+        if version >= ProtocolVersion::STANDARD_HEADERS.as_str() {
             builder = builder.header("mcp-method", body.get("method").unwrap().as_str().unwrap());
             if let Some(name) = body.pointer("/params/name").and_then(Value::as_str) {
                 builder = builder.header("mcp-name", name);
@@ -51,24 +45,26 @@ impl Endpoint {
         }
         builder
     }
+    pub async fn accept(&self, builder: RequestBuilder) -> Value {
+        let reply = builder.send().await.unwrap();
+        let content_type = reply.headers().get("content-type").unwrap();
+        let expected = if self.json_response {
+            "application/json"
+        } else {
+            "text/event-stream"
+        };
+        assert!(
+            content_type.to_str().unwrap().starts_with(expected),
+            "{reply:?}"
+        );
+        decode(reply, StatusCode::OK).await
+    }
 }
 pub(crate) async fn response(builder: RequestBuilder, expected: StatusCode) -> Value {
     let reply = builder.send().await.unwrap();
-    decode(reply, expected, None).await
+    decode(reply, expected).await
 }
-pub(crate) async fn response_as(
-    builder: RequestBuilder,
-    expected: StatusCode,
-    json_response: bool,
-) -> Value {
-    let reply = builder.send().await.unwrap();
-    decode(reply, expected, Some(json_response)).await
-}
-async fn decode(
-    reply: reqwest::Response,
-    expected: StatusCode,
-    json_response: Option<bool>,
-) -> Value {
+async fn decode(reply: reqwest::Response, expected: StatusCode) -> Value {
     let status = reply.status();
     assert!(!reply.headers().contains_key("mcp-session-id"));
     let is_sse = reply
@@ -78,9 +74,6 @@ async fn decode(
         .to_str()
         .unwrap()
         .starts_with("text/event-stream");
-    if let Some(wants_json) = json_response {
-        assert_eq!(!is_sse, wants_json, "response ignored server.json_response");
-    }
     let body = reply.text().await.unwrap();
     assert_eq!(status, expected, "{body}");
     let encoded = if is_sse {

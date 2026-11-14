@@ -1,5 +1,6 @@
 use crate::config::DirectFetchConfig;
 use url::Url;
+mod payload;
 mod render;
 mod route;
 pub use render::format_rustdoc_json;

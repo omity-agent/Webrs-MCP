@@ -7,7 +7,7 @@ mod contents;
 mod extraction;
 mod indexed;
 pub mod jina;
-mod results;
+pub(crate) mod results;
 pub mod tinyfish;
 use jina::JinaReaderClient;
 use tinyfish::TinyFishFetchClient;
@@ -70,27 +70,19 @@ impl PageReader {
                     .map(|url| indexed::read(&self.http, &self.config, url, credentials)),
             )
             .await),
-            Provider::Exa | Provider::Octen => {
-                let exa = credentials.provider() == Provider::Exa;
-                let max_urls = if exa {
-                    self.config.fetch.exa.max_urls_per_request
-                } else {
-                    self.config.fetch.octen.max_urls_per_request
-                };
-                let batches = urls.chunks(max_urls).map(|batch| async move {
-                    let result = if exa {
-                        contents::read(&self.http, &self.config, batch, credentials).await
-                    } else {
-                        extraction::read(&self.http, &self.config, batch, credentials).await
-                    };
-                    match result {
-                        Ok(pages) => pages,
-                        Err(error) => core::iter::repeat_with(|| Err(error.clone()))
-                            .take(batch.len())
-                            .collect(),
-                    }
-                });
-                Ok(join_all(batches).await.into_iter().flatten().collect())
+            Provider::Exa => {
+                results::batches(urls, self.config.fetch.exa.max_urls_per_request, |batch| {
+                    contents::read(&self.http, &self.config, batch, credentials)
+                })
+                .await
+            }
+            Provider::Octen => {
+                results::batches(
+                    urls,
+                    self.config.fetch.octen.max_urls_per_request,
+                    |batch| extraction::read(&self.http, &self.config, batch, credentials),
+                )
+                .await
             }
         }
     }

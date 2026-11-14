@@ -1,10 +1,12 @@
 use alloc::sync::Arc;
 use axum::{
     Router,
+    body::Bytes,
     extract::{Request, State},
     http::HeaderMap,
     middleware::{self, Next},
     response::Response,
+    routing::get,
 };
 use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
 use web_rs::config::{self, AppConfig};
@@ -19,6 +21,17 @@ pub(crate) struct LocalServer {
     pub task: JoinHandle<()>,
 }
 impl LocalServer {
+    pub async fn document(path: &str, content_type: &'static str, body: impl Into<Bytes>) -> Self {
+        let content = body.into();
+        Self::start(Router::new().route(
+            path,
+            get(move || {
+                let payload = content.clone();
+                async move { ([("content-type", content_type)], payload) }
+            }),
+        ))
+        .await
+    }
     pub async fn uris(&self) -> Vec<String> {
         self.visits
             .lock()

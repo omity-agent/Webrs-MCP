@@ -33,7 +33,11 @@ impl SingleRequest {
             Self::Open(_) => ToolKind::Open,
         }
     }
-    pub(crate) fn into_arguments(self) -> Result<(ToolKind, Value)> {
+    #[expect(
+        clippy::pattern_type_mismatch,
+        reason = "Borrowing the request keeps its URL available for structured CLI errors."
+    )]
+    pub(crate) fn arguments(&self) -> Result<(ToolKind, Value)> {
         let kind = self.kind();
         let encoded = match self {
             Self::Search(request) => sonic_rs::to_value(&request),

@@ -156,16 +156,19 @@ snmalloc-rs = { git = "https://github.com/microsoft/snmalloc", features = [
     "lto",
 ] }
 sonic-rs = { git = "https://github.com/cloudwego/sonic-rs", public = true }
+tar = { git = "https://github.com/composefs/tar-rs" }
 thiserror = "*"
 tiktoken = "*"
 tokio = { version = "*", features = [
     "fs",
     "macros",
     "net",
+    "process",
     "rt-multi-thread",
     "signal",
     "sync",
     "time",
+    "io-util",
 ] }
 tracing = "*"
 tracing-subscriber = { version = "*", features = ["env-filter", "fmt"] }
@@ -174,5 +177,6 @@ walkdir = "*"
 zstd = "*"
 
 [dev-dependencies]
+assert-json-diff = { git = "https://github.com/davidpdrsn/assert-json-diff" }
 tempfile = "*"
 tokio = { version = "*", features = ["process"] }

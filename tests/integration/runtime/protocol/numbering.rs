@@ -43,14 +43,11 @@ async fn search_response(Json(body): Json<Value>) -> Json<Value> {
 #[tokio::test]
 async fn search_restarts_numbering_per_query_and_keeps_structured_results_flat() {
     let (server, service) = search_service().await;
-    let reply = channel::call(
+    let reply = channel::tool(
         service,
-        "tools/call",
+        "search_query",
         json!({
-            "name": "search_query",
-            "arguments": {
-                "requests": [{"q": "alpha"}, {"q": "empty"}, {"q": "beta"}],
-            },
+            "requests": [{"q": "alpha"}, {"q": "empty"}, {"q": "beta"}]
         }),
     )
     .await;

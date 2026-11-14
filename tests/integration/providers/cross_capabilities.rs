@@ -1,15 +1,13 @@
 use crate::{
     assertions::JsonProbe as _,
+    factories::TestConfig as _,
     listener::LocalServer,
     upstream::{Upstream, query},
 };
-use alloc::sync::Arc;
 use axum::{Json, Router, routing::post};
 use rmcp::serde_json::{Value, json};
 use web_rs::{
     models::SearchCategory,
-    net::secure_client,
-    page::reader::PageReader,
     provider::{Credentials, Provider},
 };
 #[tokio::test]
@@ -84,10 +82,7 @@ async fn exa_and_octen_fetch_partition_batches_and_preserve_partial_failure_orde
         let mut settings = upstream.settings();
         settings.fetch.exa.max_urls_per_request = 2;
         settings.fetch.octen.max_urls_per_request = 2;
-        let reader = PageReader::new(
-            Arc::new(settings.clone()),
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let reader = settings.page_reader();
         let results = reader
             .read_markdown_many(&urls, &Credentials::new(provider, Some("key".to_owned())))
             .await
@@ -114,10 +109,7 @@ async fn keenable_fetch_uses_public_or_keyed_get_and_rejects_truncation() {
             } else {
                 settings.fetch.keenable.endpoint.push_str("/unused");
             }
-            let reader = PageReader::new(
-                Arc::new(settings.clone()),
-                secure_client(&settings.http, &settings.ssrf).unwrap(),
-            );
+            let reader = settings.page_reader();
             let credentials = Credentials::new(Provider::Keenable, key.clone());
             assert!(!format!("{credentials:?}").contains("private-key"));
             let result = reader

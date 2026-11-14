@@ -1,11 +1,14 @@
 use crate::assertions::JsonProbe as _;
 use crate::{
-    envelope::{HANDSHAKE, STATELESS, initialize, request},
-    rpc::{Endpoint, response, response_as},
+    envelope::{STATELESS, initialize, request},
+    rpc::Endpoint,
+    upstream::Upstream,
 };
-use reqwest::StatusCode;
-use rmcp::serde_json::{Value, json};
-use web_rs::{VERSION, config};
+use rmcp::{
+    model::ProtocolVersion,
+    serde_json::{Value, json},
+};
+use web_rs::VERSION;
 fn assert_strict_output(root: &Value) {
     let mut pending = vec![root];
     while let Some(value) = pending.pop() {
@@ -30,7 +33,9 @@ fn assert_strict_output(root: &Value) {
 #[tokio::test]
 async fn discovery_and_tool_schemas_follow_configuration_in_json_and_sse_without_version_leaks() {
     for (json_response, chunking) in [(true, true), (false, true), (true, false), (false, false)] {
-        let mut settings = config::load_embedded().unwrap();
+        let upstream = Upstream::json(&json!({"results": []})).await;
+        let mut settings = upstream.server.settings();
+        settings.providers.search = web_rs::provider::Provider::Keenable;
         settings.server.json_response = json_response;
         settings.chunking.enabled = chunking;
         settings.server.name = "configured-web".to_owned();
@@ -39,56 +44,62 @@ async fn discovery_and_tool_schemas_follow_configuration_in_json_and_sse_without
         settings.tools.find = "scan".to_owned();
         settings.protocol.tools_list_cache.ttl_ms = 72_000;
         let endpoint = Endpoint::configured(settings).await;
-        let initialized = response(
-            endpoint
-                .client
-                .post(format!("{}/mcp", endpoint.server.address))
-                .header("accept", "application/json, text/event-stream")
-                .json(&initialize(HANDSHAKE)),
-            StatusCode::OK,
-        )
-        .await;
-        assert_eq!(initialized.at("/result/protocolVersion"), &json!(HANDSHAKE));
         let discover = request(STATELESS, "server/discover", json!({}));
-        let info = response_as(
-            endpoint.post(&discover, STATELESS),
-            StatusCode::OK,
-            json_response,
-        )
-        .await;
-        assert_eq!(
-            info.at("/result/supportedVersions"),
-            &json!([HANDSHAKE, STATELESS])
-        );
-        assert_eq!(
-            info.at("/result/_meta/io.modelcontextprotocol~1serverInfo/name"),
-            &json!("configured-web")
-        );
-        assert_eq!(
-            info.at("/result/_meta/io.modelcontextprotocol~1serverInfo/version"),
-            &json!(VERSION)
-        );
+        let info = endpoint.accept(endpoint.post(&discover, STATELESS)).await;
+        info.includes(json!({"result": {
+            "supportedVersions": ProtocolVersion::KNOWN_VERSIONS,
+            "_meta": {"io.modelcontextprotocol/serverInfo": {
+                "name": "configured-web", "version": VERSION
+            }}
+        }}));
         let modern = request(STATELESS, "tools/list", json!({}));
-        let stateless = response_as(
-            endpoint.post(&modern, STATELESS),
-            StatusCode::OK,
-            json_response,
-        )
-        .await;
-        let old = request(HANDSHAKE, "tools/list", json!({}));
-        let handshake = response_as(
-            endpoint.post(&old, HANDSHAKE),
-            StatusCode::OK,
-            json_response,
-        )
-        .await;
+        let stateless = endpoint.accept(endpoint.post(&modern, STATELESS)).await;
+        stateless.includes(json!({"result": {"ttlMs": 72_000_u64, "cacheScope": "private"}}));
+        for version in ProtocolVersion::KNOWN_VERSIONS {
+            let revision = version.as_str();
+            if version.has_initialize() {
+                let initialized = endpoint
+                    .accept(endpoint.post(&initialize(revision), revision))
+                    .await;
+                assert_eq!(initialized.at("/result/protocolVersion"), &json!(version));
+            }
+            let listed = endpoint
+                .accept(endpoint.post(&request(revision, "tools/list", json!({})), revision))
+                .await;
+            assert_eq!(listed.at("/result/tools"), stateless.at("/result/tools"));
+            for field in ["ttlMs", "cacheScope", "resultType"] {
+                assert_eq!(
+                    listed.at("/result").get(field).is_none(),
+                    version.has_initialize()
+                );
+            }
+            let params = json!({"name": "lookup", "arguments": {"requests": [{"q": "topic"}]}});
+            let called = endpoint
+                .accept(endpoint.post(&request(revision, "tools/call", params), revision))
+                .await;
+            called.includes(
+                json!({"result": {"isError": false, "structuredContent": {"results": []}}}),
+            );
+        }
+        let without_header = endpoint
+            .client
+            .post(format!("{}/mcp", endpoint.server.address))
+            .header("accept", "application/json, text/event-stream")
+            .json(&request(
+                ProtocolVersion::LATEST_WITH_INITIALIZE.as_str(),
+                "tools/list",
+                json!({}),
+            ));
+        let headerless = endpoint.accept(without_header).await;
         assert_eq!(
-            handshake.pointer("/result/tools"),
-            stateless.pointer("/result/tools")
+            headerless.at("/result/tools"),
+            stateless.at("/result/tools")
         );
-        assert!(handshake.pointer("/result/ttlMs").is_none());
-        assert_eq!(stateless.at("/result/ttlMs"), &json!(72_000_u64));
-        assert_eq!(stateless.at("/result/cacheScope"), &json!("private"));
+        assert!(headerless.pointer("/result/ttlMs").is_none());
+        assert_eq!(
+            upstream.requests.lock().await.len(),
+            ProtocolVersion::KNOWN_VERSIONS.len()
+        );
         let tools = stateless.list("/result/tools");
         assert_eq!(
             tools

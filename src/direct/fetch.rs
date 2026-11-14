@@ -34,6 +34,9 @@ pub(crate) async fn fetch_direct_text(
             response.status.as_u16(),
             &response.headers,
             &response.body,
+            direct_config
+                .docs_rs_max_bytes
+                .min(http_config.max_response_bytes),
         )
     };
     let probe = async {

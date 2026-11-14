@@ -1,15 +1,10 @@
 use crate::assertions::JsonProbe as _;
 use crate::{channel, listener::LocalServer};
-use axum::{Router, routing::get};
 use rmcp::serde_json::json;
 use web_rs::mcp::tools::ToolService;
 #[tokio::test]
 async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warnings() {
-    let server = LocalServer::start(Router::new().route(
-        "/page",
-        get(|| async { ([("content-type", "text/markdown")], " alpha".repeat(24)) }),
-    ))
-    .await;
+    let server = LocalServer::document("/page", "text/markdown", " alpha".repeat(24)).await;
     let mut settings = server.settings();
     settings.chunking.chunk_tokens = 10;
     settings.chunking.overlap_ratio = 0.2_f64;
@@ -17,9 +12,8 @@ async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warn
     let url = format!("{}/page", server.address);
     let missing = format!("{}/missing", server.address);
     let reply = channel :: call (service , "tools/call" , json ! ({ "name" : "open" , "arguments" : { "requests" : [{ "url" : url , "chunk" : 0_u64 } , { "url" : missing , "chunk" : 0_u64 } , { "url" : url , "chunk" : 2_u64 } , { "url" : url , "chunk" : 99_u64 }] } }) ,) . await ;
-    assert_eq!(reply.at("/result/isError"), &json!(false), "{reply}");
+    reply.includes(json!({"result": {"isError": false}}));
     let results = reply.list("/result/structuredContent/results");
-    assert_eq!(results.len(), 4);
     #[expect(
         clippy::pattern_type_mismatch,
         reason = "Borrowed JSON results are destructured without copying the response envelope."
@@ -32,10 +26,9 @@ async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warn
         (last, 2_u64, " alpha".repeat(8)),
         (corrected, 0_u64, " alpha".repeat(10)),
     ] {
-        assert_eq!(result.at("/url"), &json!(url));
-        assert_eq!(result.at("/page/chunk"), &json!(chunk));
-        assert_eq!(result.at("/page/total_chunks"), &json!(3_u64));
-        assert_eq!(result.at("/page/content"), &json!(content));
+        result.includes(json!({
+            "url": url, "page": {"chunk": chunk, "total_chunks": 3_u64, "content": content}
+        }));
     }
     assert_eq!(failed.at("/url"), &json!(missing));
     assert!(failed.text("/error").contains("Keenable"));
@@ -65,16 +58,8 @@ async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warn
 }
 #[tokio::test]
 async fn find_honors_unicode_regex_snippet_and_match_limits_and_validates_before_fetching() {
-    let server = LocalServer::start(Router::new().route(
-        "/page",
-        get(|| async {
-            (
-                [("content-type", "text/markdown")],
-                "before 中文! after ".repeat(8),
-            )
-        }),
-    ))
-    .await;
+    let server =
+        LocalServer::document("/page", "text/markdown", "before 中文! after ".repeat(8)).await;
     let mut settings = server.settings();
     settings.chunking.chunk_tokens = 1000;
     settings.find.max_matches_per_page = 2;
@@ -84,7 +69,6 @@ async fn find_honors_unicode_regex_snippet_and_match_limits_and_validates_before
     let reply = channel :: call (service . clone () , "tools/call" , json ! ({ "name" : "find" , "arguments" : { "requests" : [{ "url" : url , "pattern" : "中文(?=!)" , "snippet_tokens" : 5_u64 } , { "url" : url , "pattern" : "absent" , "snippet_tokens" : 2000_u64 } , { "url" : url , "pattern" : "中文(?=!)" , "snippet_tokens" : 5_u64 }] } }) ,) . await ;
     assert_eq!(reply.at("/result/isError"), &json!(false), "{reply}");
     let pages = reply.list("/result/structuredContent/pages");
-    assert_eq!(pages.len(), 3);
     #[expect(
         clippy::pattern_type_mismatch,
         reason = "Borrowed JSON pages are destructured without copying the response envelope."
@@ -115,4 +99,61 @@ async fn find_honors_unicode_regex_snippet_and_match_limits_and_validates_before
     let invalid = channel :: call (service , "tools/call" , json ! ({ "name" : "find" , "arguments" : { "requests" : [{ "url" : url , "pattern" : "[" }] } }) ,) . await ;
     assert_eq!(invalid.at("/result/isError"), &json!(true));
     assert_eq!(server.uris().await.len(), 0);
+}
+#[tokio::test]
+async fn unicode_chunks_round_trip_and_short_snippets_never_split_characters() {
+    let text = "🧠".repeat(6);
+    let server = LocalServer::document("/unicode", "text/markdown", text.clone()).await;
+    let mut settings = server.settings();
+    settings.chunking.chunk_tokens = 4;
+    settings.chunking.overlap_ratio = 0.0_f64;
+    settings.find.default_snippet_tokens = 6;
+    let chunker = web_rs::page::TokenChunker::new(&settings.chunking).unwrap();
+    let service = ToolService::new(settings).unwrap();
+    let url = format!("{}/unicode", server.address);
+    let first = channel::tool(
+        service.clone(),
+        "open",
+        json!({"requests": [{"url": url, "chunk": 0_u64}]}),
+    )
+    .await;
+    let count = first
+        .at("/result/structuredContent/results/0/page/total_chunks")
+        .as_u64()
+        .unwrap();
+    let chunk_requests = (0..count)
+        .map(|chunk| json!({"url": url, "chunk": chunk}))
+        .collect::<Vec<_>>();
+    let opened = channel::tool(service.clone(), "open", json!({"requests": chunk_requests})).await;
+    let chunks = opened
+        .list("/result/structuredContent/results")
+        .iter()
+        .map(|result| result.text("/page/content"))
+        .collect::<Vec<_>>();
+    assert_eq!(chunks.concat(), text);
+    assert!(
+        chunks
+            .iter()
+            .all(|chunk| !chunk.is_empty() && chunker.count_tokens(chunk) <= 4)
+    );
+    let mut find_requests = (1_usize..=4_usize)
+        .map(|budget| {
+            json!({
+                "url": url, "pattern": "🧠", "snippet_tokens": budget
+            })
+        })
+        .collect::<Vec<_>>();
+    find_requests.push(json!({"url": url, "pattern": "🧠"}));
+    let found = channel::tool(service, "find", json!({"requests": find_requests})).await;
+    for (page, budget) in found
+        .list("/result/structuredContent/pages")
+        .iter()
+        .zip([1, 2, 3, 4, 4])
+    {
+        for matched in page.list("/matches") {
+            let snippet = matched.text("/snippet");
+            assert!(!snippet.contains('\u{FFFD}'));
+            assert!(chunker.count_tokens(snippet) <= budget, "{snippet}");
+        }
+    }
 }

@@ -2,13 +2,17 @@ use crate::{
     Result,
     cli::{RuntimeCommand, RuntimeOptions, Transport, WorkMode, oneshot::Invocation},
     config::AppConfig,
-    error::AppError,
-    mcp::{self, handler::health, http_service, tools::ToolCredentials},
+    mcp::{
+        self,
+        handler::health,
+        http_service,
+        tools::{ToolCredentials, ToolOutput},
+    },
 };
 use axum::{Router, routing::get};
 use core::net::SocketAddr;
 use rmcp::{serve_server, transport::stdio};
-use std::io::Write as _;
+use std::{io::Write as _, process::ExitCode};
 use tokio::net::TcpListener;
 use tracing::info;
 const STREAMABLE_HTTP_PATH: &str = "/mcp";
@@ -17,7 +21,7 @@ const HEALTH_PATH: &str = "/health";
     clippy::missing_inline_in_public_items,
     reason = "The async server entrypoint composes HTTP and stdio MCP services."
 )]
-pub async fn run(mut config: AppConfig, options: RuntimeOptions) -> anyhow::Result<()> {
+pub async fn run(mut config: AppConfig, options: RuntimeOptions) -> anyhow::Result<ExitCode> {
     options.validate().map_err(anyhow::Error::from)?;
     match options.command {
         RuntimeCommand::Tool(invocation) => {
@@ -29,7 +33,8 @@ pub async fn run(mut config: AppConfig, options: RuntimeOptions) -> anyhow::Resu
             match mcp.transport {
                 Transport::Http => run_http(config, options.credentials).await,
                 Transport::Stdio => run_stdio(config, mcp.mode, options.credentials).await,
-            }
+            }?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -37,25 +42,31 @@ async fn run_command(
     config: AppConfig,
     credentials: ToolCredentials,
     invocation: Invocation,
-) -> anyhow::Result<()> {
-    let service = mcp::local_service(&config, WorkMode::Response, credentials)?;
-    let (kind, arguments) = invocation.request.into_arguments()?;
-    let output = service
-        .call(
-            config.tools.name(kind),
-            Some(arguments),
-            &http::HeaderMap::new(),
-        )
-        .await?;
+) -> anyhow::Result<ExitCode> {
+    let result = async {
+        let service = mcp::local_service(&config, WorkMode::Response, credentials)?;
+        let (kind, arguments) = invocation.request.arguments()?;
+        service
+            .call(
+                config.tools.name(kind),
+                Some(arguments),
+                &http::HeaderMap::new(),
+            )
+            .await
+    }
+    .await;
+    let output =
+        result.unwrap_or_else(|error| ToolOutput::command_error(&invocation.request, &error));
     writeln!(
         std::io::stdout().lock(),
         "{}",
         output.formatted(invocation.format)?
     )?;
-    if let Some(message) = output.failure() {
-        return Err(AppError::client(message).into());
-    }
-    Ok(())
+    Ok(if output.failure().is_some() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 async fn run_http(mut config: AppConfig, credentials: ToolCredentials) -> anyhow::Result<()> {
     config.providers.search = credentials.search.provider();

@@ -1,5 +1,10 @@
+use super::attempt::DirectAttempt;
 use super::{PageContent, PageFetcher, PageSource};
-use crate::{Result, error::AppError, page::reader::ReaderCredentials};
+use crate::{
+    Result,
+    error::AppError,
+    page::reader::{ReaderCredentials, results::expand},
+};
 use futures::future::join_all;
 use std::collections::HashMap;
 impl PageFetcher {
@@ -32,6 +37,10 @@ impl PageFetcher {
             .await;
         batch.expand(&unique_results)
     }
+    #[expect(
+        clippy::pattern_type_mismatch,
+        reason = "Borrowing fallback URLs avoids cloning successful pages when selecting reader requests."
+    )]
     async fn fetch_unique_many_partial(
         &self,
         urls: &[String],
@@ -40,65 +49,75 @@ impl PageFetcher {
         let direct_pages = join_all(urls.iter().map(|url| self.fetch_direct(url))).await;
         let missing_urls = direct_pages
             .iter()
-            .zip(urls)
-            .filter(|entry| entry.0.as_ref().is_ok_and(Option::is_none))
-            .map(|entry| entry.1.clone())
+            .filter_map(|result| match result {
+                Ok(DirectAttempt::Reader { url, warnings: _ }) => Some(url.clone()),
+                _ => None,
+            })
             .collect::<Vec<_>>();
         if missing_urls.is_empty() {
             return finish_direct_pages(direct_pages);
         }
+        let reader_batch = UrlBatch::new(&missing_urls);
         let reader_results = match credentials {
-            Some(access) => self.reader.read_markdown_many(&missing_urls, access).await,
+            Some(access) => {
+                self.reader
+                    .read_markdown_many(&reader_batch.unique, access)
+                    .await
+            }
             None => Err(Self::missing_reader_credentials_error()),
         };
-        merge_reader_pages(self, direct_pages, missing_urls, reader_results)
+        let ordered = expand(reader_batch.unique.len(), reader_results);
+        merge_reader_pages(self, urls, direct_pages, reader_batch.expand(&ordered))
     }
 }
 fn merge_reader_pages(
     fetcher: &PageFetcher,
-    direct_pages: Vec<Result<Option<PageContent>>>,
-    missing_urls: Vec<String>,
-    reader_results: Result<Vec<Result<String>>>,
+    urls: &[String],
+    direct_pages: Vec<Result<DirectAttempt>>,
+    reader_results: Vec<Result<String>>,
 ) -> Vec<Result<PageContent>> {
-    let ordered_results = normalize_reader_results(missing_urls.len(), reader_results);
-    let mut reader_pages = missing_urls
-        .into_iter()
-        .zip(ordered_results)
-        .map(|(url, result)| {
-            let markdown = result?;
-            fetcher.page_content(&url, &url, PageSource::Reader, &markdown)
-        });
+    let mut reader_pages = reader_results.into_iter();
     direct_pages
         .into_iter()
-        .map(|direct| match direct {
-            Ok(Some(page)) => Ok(page),
-            Ok(None) => reader_pages
-                .next()
-                .unwrap_or_else(|| Err(AppError::internal("page reader result was missing"))),
+        .zip(urls)
+        .map(|(direct, original_url)| match direct {
+            Ok(DirectAttempt::Content(page)) => Ok(page),
+            Ok(DirectAttempt::Reader { url, warnings }) => {
+                let markdown = reader_pages
+                    .next()
+                    .unwrap_or_else(|| Err(AppError::internal("page reader result was missing")))
+                    .map_err(|error| reader_error(error, &warnings))?;
+                let mut page =
+                    fetcher.page_content(original_url, &url, PageSource::Reader, &markdown)?;
+                page.warnings = warnings;
+                Ok(page)
+            }
             Err(error) => Err(error),
         })
         .collect()
 }
-fn normalize_reader_results(
-    expected: usize,
-    reader_results: Result<Vec<Result<String>>>,
-) -> Vec<Result<String>> {
-    match reader_results {
-        Ok(results) if results.len() == expected => results,
-        Ok(_results) => {
-            let error =
-                AppError::internal("Reader batch response count did not match requested URLs");
-            repeat_error(expected, &error)
-        }
-        Err(error) => repeat_error(expected, &error),
+fn reader_error(error: AppError, warnings: &crate::warnings::Warnings) -> AppError {
+    if warnings.is_empty() {
+        return error;
+    }
+    let context =
+        |message: String| format!("{}\nHTML reader failed: {message}", warnings.join("\n"));
+    match error {
+        AppError::Client(message) => AppError::client(context(message)),
+        AppError::Upstream(message) => AppError::upstream(context(message)),
+        AppError::Config(message) => AppError::config(context(message)),
+        AppError::Internal(message) => AppError::internal(context(message)),
     }
 }
-fn finish_direct_pages(direct_pages: Vec<Result<Option<PageContent>>>) -> Vec<Result<PageContent>> {
+fn finish_direct_pages(direct_pages: Vec<Result<DirectAttempt>>) -> Vec<Result<PageContent>> {
     direct_pages
         .into_iter()
-        .map(|result| {
-            let page = result?;
-            page.ok_or_else(|| AppError::internal("page fetch result was missing"))
+        .map(|result| match result? {
+            DirectAttempt::Content(page) => Ok(page),
+            DirectAttempt::Reader {
+                url: _,
+                warnings: _,
+            } => Err(AppError::internal("page fetch result was missing")),
         })
         .collect()
 }
@@ -122,7 +141,10 @@ impl UrlBatch {
         }
         Self { unique, order }
     }
-    fn expand(&self, unique_results: &[Result<PageContent>]) -> Vec<Result<PageContent>> {
+    fn expand<Item>(&self, unique_results: &[Result<Item>]) -> Vec<Result<Item>>
+    where
+        Item: Clone,
+    {
         self.order
             .iter()
             .map(|index| {
@@ -132,9 +154,4 @@ impl UrlBatch {
             })
             .collect()
     }
-}
-fn repeat_error<Item>(count: usize, error: &AppError) -> Vec<Result<Item>> {
-    core::iter::repeat_with(|| Err(error.clone()))
-        .take(count)
-        .collect()
 }

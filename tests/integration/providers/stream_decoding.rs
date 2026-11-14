@@ -1,7 +1,6 @@
-use crate::upstream::Upstream;
-use alloc::sync::Arc;
+use crate::{assertions::JsonProbe as _, factories::TestConfig as _, upstream::Upstream};
 use axum::{body::Bytes, http::StatusCode};
-use web_rs::{net::secure_client, page::reader::jina::JinaReaderClient};
+use web_rs::provider::{Credentials, Provider};
 #[tokio::test]
 async fn jina_http_contract_handles_json_and_complete_sse_frames() {
     for (content_type, body, expected) in [
@@ -34,13 +33,13 @@ async fn jina_http_contract_handles_json_and_complete_sse_frames() {
         )
         .await;
         let settings = upstream.server.settings();
-        let reader = JinaReaderClient::new(
-            Arc::new(settings.clone()),
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let reader = settings.page_reader();
         assert_eq!(
             reader
-                .read_markdown("https://arxiv.org/pdf/2501.00001", "jina-key")
+                .read_markdown(
+                    "https://example.org/document",
+                    &Credentials::new(Provider::Jina, Some("jina-key".to_owned()))
+                )
                 .await
                 .unwrap(),
             expected
@@ -52,14 +51,9 @@ async fn jina_http_contract_handles_json_and_complete_sse_frames() {
             captured.headers.get("authorization").unwrap(),
             "Bearer jina-key"
         );
-        assert_eq!(
-            captured.body.get("url").unwrap(),
-            "https://arxiv.org/html/2501.00001"
-        );
-        assert_eq!(
-            captured.body.get("viewport").unwrap(),
-            &rmcp::serde_json::to_value(&settings.jina.viewport).unwrap()
-        );
+        captured.body.includes(rmcp::serde_json::json!({
+            "url": "https://example.org/document", "viewport": settings.jina.viewport
+        }));
     }
 }
 #[tokio::test]
@@ -80,12 +74,12 @@ async fn jina_rejects_missing_content_and_parser_overflow_without_partial_succes
         let upstream = Upstream::start(StatusCode::OK, content_type, Bytes::from(body)).await;
         let mut settings = upstream.server.settings();
         settings.http.max_response_bytes = 20 * 1024 * 1024;
-        let reader = JinaReaderClient::new(
-            Arc::new(settings.clone()),
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let reader = settings.page_reader();
         let error = reader
-            .read_markdown("https://example.org/", "key")
+            .read_markdown(
+                "https://example.org/",
+                &Credentials::new(Provider::Jina, Some("key".to_owned())),
+            )
             .await
             .unwrap_err();
         assert!(error.client_message().contains(expected), "{error}");

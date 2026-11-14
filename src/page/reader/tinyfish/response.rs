@@ -29,7 +29,7 @@ struct TinyFishServiceErrorDetails {
 }
 pub(super) fn extract_markdowns(urls: &[String], body: &[u8]) -> Result<Vec<Result<String>>> {
     let payload = sonic_rs::from_slice::<TinyFishResponse>(body).map_err(|error| {
-        AppError::client(format!(
+        AppError::upstream(format!(
             "TinyFish returned an unsupported response: {error}"
         ))
     })?;
@@ -50,11 +50,16 @@ pub(super) fn service_error(status: u16, body: &[u8]) -> AppError {
     let request_id = payload
         .request_id
         .map_or_else(String::new, |value| format!(" Request ID: {value}."));
-    AppError::client(format!(
+    let message = format!(
         "TinyFish returned HTTP {status}: {}: {}.{request_id}",
         payload.error.code,
         payload.error.message.trim_end_matches('.')
-    ))
+    );
+    if status >= 500 || status == 429 {
+        AppError::upstream(message)
+    } else {
+        AppError::client(message)
+    }
 }
 fn page_error(error: &TinyFishPageError) -> AppError {
     let status = error

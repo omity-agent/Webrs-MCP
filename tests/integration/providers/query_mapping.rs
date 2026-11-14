@@ -1,5 +1,7 @@
 use crate::assertions::JsonProbe as _;
+use crate::factories::TestConfig as _;
 use crate::upstream::{Upstream, query};
+use assert_json_diff::assert_json_include;
 use rmcp::serde_json::{Value, json};
 use web_rs::{models::SearchCategory, provider::Provider, search::SearchCredentials};
 #[tokio::test]
@@ -13,9 +15,9 @@ async fn octen_maps_filters_results_and_warnings() {
     let key = SearchCredentials::new(Provider::Octen, Some("octen-key".to_owned()));
     let batch = client.search_many(&[request], &key, true).await.unwrap();
     let result = batch.groups.first().unwrap().first().unwrap();
-    assert_eq!(result.title.as_deref(), Some("Page"));
-    assert_eq!(result.date.as_deref(), Some("2026-01-01T00:00:00Z"));
-    assert_eq!(result.highlight, "Useful\n\ntext");
+    assert_json_include!(actual: result, expected: json!({
+        "title": "Page", "date": "2026-01-01T00:00:00Z", "highlight": "Useful\n\ntext"
+    }));
     for fragment in ["category", "Partial coverage"] {
         assert!(
             batch
@@ -29,20 +31,14 @@ async fn octen_maps_filters_results_and_warnings() {
     assert!(captured.headers.get("exa-beta").is_none());
     let search = upstream.server.settings().search;
     let octen = &search.octen;
-    for (path, value) in [
-        ("/query", json!("你好 search")),
-        ("/count", json!(search.num_results)),
-        ("/include_domains", json!(["example.org"])),
-        ("/exclude_domains", json!(["ads.org"])),
-        ("/time_basis", json!("published")),
-        ("/highlight/enable", json!(true)),
-        ("/highlight/max_tokens", json!(octen.highlights_max_tokens)),
-        ("/full_content/enable", json!(false)),
-        ("/format", json!(octen.format)),
-        ("/safesearch", json!(octen.safesearch)),
-    ] {
-        assert_eq!(captured.body.pointer(path), Some(&value));
-    }
+    assert_json_include!(actual: captured.body, expected: json!({
+        "query": "你好 search", "count": search.num_results,
+        "include_domains": ["example.org"], "exclude_domains": ["ads.org"],
+        "time_basis": "published", "highlight": {
+            "enable": true, "max_tokens": octen.highlights_max_tokens
+        },
+        "full_content": {"enable": false}, "format": octen.format, "safesearch": octen.safesearch
+    }));
     assert!(captured.body.get("category").is_none());
     let since = chrono::DateTime::parse_from_rfc3339(captured.body.text("/start_time")).unwrap();
     let after = chrono::Utc::now() - chrono::Days::new(7);
@@ -60,10 +56,7 @@ async fn exa_requests_dynamic_highlights_and_preserves_result_contract() {
     .await;
     let mut settings = upstream.server.settings();
     settings.search.exa.dynamic_highlights_beta = "configured-dynamic-highlights".to_owned();
-    let client = web_rs::search::SearchClient::new(
-        &settings,
-        web_rs::net::secure_client(&settings.http, &settings.ssrf).unwrap(),
-    );
+    let client = settings.search_client();
     let mut request =
         query("exa \"site:literal\" (site:EXAMPLE.org OR site:other.org) -site:ads.org");
     request.category = Some(SearchCategory::News);
@@ -72,10 +65,10 @@ async fn exa_requests_dynamic_highlights_and_preserves_result_contract() {
     let batch = client.search_many(&[request], &key, true).await.unwrap();
     assert_eq!(batch.warnings, Vec::<String>::new());
     let first = batch.groups.first().unwrap().first().unwrap();
-    assert_eq!(first.title.as_deref(), Some("Exa"));
-    assert_eq!(first.date.as_deref(), Some("2026-01-01"));
-    assert_eq!(first.url, "https://example.org/");
-    assert_eq!(first.highlight, "first\n\nsecond");
+    assert_json_include!(actual: first, expected: json!({
+        "title": "Exa", "date": "2026-01-01", "url": "https://example.org/",
+        "highlight": "first\n\nsecond"
+    }));
     let captured = upstream.requests.lock().await.first().unwrap().clone();
     assert_eq!(captured.headers.get("x-api-key").unwrap(), "exa-key");
     assert_eq!(
@@ -83,24 +76,14 @@ async fn exa_requests_dynamic_highlights_and_preserves_result_contract() {
         settings.search.exa.dynamic_highlights_beta.as_str()
     );
     let search = upstream.server.settings().search;
-    for (path, value) in [
-        ("/query", json!("exa \"site:literal\"")),
-        ("/type", json!("deep")),
-        ("/numResults", json!(search.num_results)),
-        ("/category", json!("news")),
-        ("/includeDomains", json!(["example.org", "other.org"])),
-        ("/excludeDomains", json!(["ads.org"])),
-        (
-            "/contents",
-            json!({
-                "highlights": {"dynamic": true},
-                "maxAgeHours": search.exa.max_age_hours,
-                "livecrawlTimeout": search.exa.livecrawl_timeout
-            }),
-        ),
-    ] {
-        assert_eq!(captured.body.pointer(path), Some(&value));
-    }
+    assert_json_include!(actual: captured.body, expected: json!({
+        "query": "exa \"site:literal\"", "type": "deep", "numResults": search.num_results,
+        "category": "news", "includeDomains": ["example.org", "other.org"],
+        "excludeDomains": ["ads.org"], "contents": {
+            "highlights": {"dynamic": true}, "maxAgeHours": search.exa.max_age_hours,
+            "livecrawlTimeout": search.exa.livecrawl_timeout
+        }
+    }));
     assert_eq!(captured.body.text("/startPublishedDate").len(), 10);
     assert_url_only(&upstream, &key, "/contents", None).await;
 }

@@ -1,5 +1,5 @@
 use crate::assertions::JsonProbe as _;
-use crate::listener::LocalServer;
+use crate::{factories::TestConfig as _, listener::LocalServer};
 use alloc::sync::Arc;
 use axum::{
     Json, Router,
@@ -8,10 +8,7 @@ use axum::{
 };
 use rmcp::serde_json::{Value, json};
 use tokio::sync::Mutex;
-use web_rs::{
-    net::secure_client,
-    page::{PageFetcher, fetcher::PageSource, reader::ReaderCredentials},
-};
+use web_rs::page::{fetcher::PageSource, reader::ReaderCredentials};
 async fn partial_reader(
     State(calls): State<Arc<Mutex<Vec<Value>>>>,
     Json(body): Json<Value>,
@@ -43,10 +40,7 @@ async fn page_batch_deduplicates_io_and_preserves_direct_success_reader_failure_
     )
     .await;
     let settings = server.settings();
-    let fetcher = PageFetcher::new(
-        Arc::new(settings.clone()),
-        secure_client(&settings.http, &settings.ssrf).unwrap(),
-    );
+    let fetcher = settings.page_fetcher();
     let mut urls = ["b", "direct", "blocked", "b", "missing"]
         .map(|path| format!("{}/{path}", server.address))
         .to_vec();

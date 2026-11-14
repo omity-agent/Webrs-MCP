@@ -6,7 +6,6 @@ use crate::{
     provider::{Credentials, Provider},
 };
 use alloc::sync::Arc;
-use futures::future::join_all;
 use serde::Serialize;
 mod response;
 use response::{extract_markdowns, service_error};
@@ -33,8 +32,8 @@ impl TinyFishFetchClient {
     )]
     pub async fn read_markdown(&self, url: &str, api_key: &str) -> Result<String> {
         let urls = [url.to_owned()];
-        self.read_batch(&urls, api_key)
-            .await
+        self.read_markdown_many(&urls, api_key)
+            .await?
             .into_iter()
             .next()
             .ok_or_else(|| AppError::internal("TinyFish batch response was empty"))?
@@ -48,19 +47,10 @@ impl TinyFishFetchClient {
         urls: &[String],
         api_key: &str,
     ) -> Result<Vec<Result<String>>> {
-        let batches = urls
-            .chunks(self.config.tinyfish.max_urls_per_request)
-            .map(|batch| self.read_batch(batch, api_key));
-        let grouped = join_all(batches).await;
-        Ok(grouped.into_iter().flatten().collect())
-    }
-    async fn read_batch(&self, urls: &[String], api_key: &str) -> Vec<Result<String>> {
-        match self.request_batch(urls, api_key).await {
-            Ok(markdowns) => markdowns,
-            Err(error) => core::iter::repeat_with(|| Err(error.clone()))
-                .take(urls.len())
-                .collect(),
-        }
+        super::results::batches(urls, self.config.tinyfish.max_urls_per_request, |batch| {
+            self.request_batch(batch, api_key)
+        })
+        .await
     }
     async fn request_batch(&self, urls: &[String], api_key: &str) -> Result<Vec<Result<String>>> {
         let headers = Credentials::new(Provider::Tinyfish, Some(api_key.to_owned())).headers()?;
@@ -78,7 +68,7 @@ impl TinyFishFetchClient {
                 self.config.http.timeout_seconds,
             )
             .await?;
-        if response.status.as_u16() >= 400 {
+        if !response.status.is_success() {
             return Err(service_error(response.status.as_u16(), &response.body));
         }
         extract_markdowns(urls, &response.body)

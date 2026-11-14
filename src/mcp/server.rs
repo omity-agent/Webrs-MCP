@@ -1,23 +1,19 @@
 use crate::{
     VERSION,
-    config::AppConfig,
     error::AppError,
     mcp::tools::{ToolOutput, ToolService},
 };
-use alloc::borrow::Cow;
 use axum::http::HeaderMap;
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, DiscoverResult,
-        Implementation, JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-        ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+        JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        Tool,
     },
     service::{MaybeSendFuture, RequestContext, RoleServer},
 };
 use sonic_rs::Value;
-const SUPPORTED_PROTOCOL_VERSIONS: &[ProtocolVersion] =
-    &[ProtocolVersion::V_2025_06_18, ProtocolVersion::V_2026_07_28];
 #[expect(
     clippy::missing_trait_methods,
     reason = "RMCP defaults are intentionally used for protocol hooks this tools-only server does not advertise."
@@ -25,18 +21,11 @@ const SUPPORTED_PROTOCOL_VERSIONS: &[ProtocolVersion] =
 impl ServerHandler for ToolService {
     #[inline]
     fn get_info(&self) -> ServerConfig {
-        server_info(self.config())
-    }
-    #[inline]
-    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
-        Cow::Borrowed(SUPPORTED_PROTOCOL_VERSIONS)
-    }
-    #[inline]
-    fn discover(
-        &self,
-        _context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<DiscoverResult, McpError>> + MaybeSendFuture + '_ {
-        core::future::ready(Ok(discover_result(self.config())))
+        let server = &self.config().server;
+        let capabilities = ServerCapabilities::builder().enable_tools().build();
+        ServerConfig::new(capabilities)
+            .with_server_info(Implementation::new(server.name.clone(), VERSION))
+            .with_instructions(server.instructions.clone())
     }
     #[inline]
     fn list_tools(
@@ -44,11 +33,17 @@ impl ServerHandler for ToolService {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListToolsResult, McpError>> + MaybeSendFuture + '_ {
-        core::future::ready(Ok(list_tools_result(
-            self.config(),
-            self.tool_definitions(),
-            context.protocol_version().as_ref(),
-        )))
+        let mut result = ListToolsResult::with_all_items(self.tool_definitions());
+        if context
+            .protocol_version()
+            .is_some_and(|version| !version.has_initialize())
+        {
+            let cache = &self.config().protocol.tools_list_cache;
+            result = result
+                .with_ttl_ms(cache.ttl_ms)
+                .with_cache_scope(cache.scope);
+        }
+        core::future::ready(Ok(result))
     }
     #[inline]
     fn get_tool(&self, name: &str) -> Option<Tool> {
@@ -82,30 +77,6 @@ impl ServerHandler for ToolService {
         }
     }
 }
-fn list_tools_result(
-    config: &AppConfig,
-    tools: Vec<Tool>,
-    version: Option<&ProtocolVersion>,
-) -> ListToolsResult {
-    let result = ListToolsResult::with_all_items(tools);
-    if version != Some(&ProtocolVersion::V_2026_07_28) {
-        return result;
-    }
-    let cache = &config.protocol.tools_list_cache;
-    result
-        .with_ttl_ms(cache.ttl_ms)
-        .with_cache_scope(cache.scope)
-}
-fn discover_result(config: &AppConfig) -> DiscoverResult {
-    DiscoverResult::from_server_info(SUPPORTED_PROTOCOL_VERSIONS.to_vec(), server_info(config))
-}
-fn server_info(config: &AppConfig) -> ServerConfig {
-    let capabilities = ServerCapabilities::builder().enable_tools().build();
-    ServerConfig::new(capabilities)
-        .with_server_info(Implementation::new(config.server.name.clone(), VERSION))
-        .with_protocol_version(ProtocolVersion::V_2026_07_28)
-        .with_instructions(config.server.instructions.clone())
-}
 fn request_headers(context: &RequestContext<RoleServer>) -> Option<&HeaderMap> {
     context
         .extensions
@@ -128,12 +99,8 @@ pub(crate) fn tool_result(output: &ToolOutput) -> Result<CallToolResult, McpErro
     Ok(result)
 }
 fn tool_failure(error: AppError) -> Result<CallToolResult, McpError> {
-    match error {
-        AppError::Client(message) | AppError::Upstream(message) => {
-            Ok(CallToolResult::error(vec![ContentBlock::text(message)]))
-        }
-        failure @ (AppError::Config(_) | AppError::Internal(_)) => Err(to_mcp_error(failure)),
-    }
+    let message = error.into_tool_error().map_err(to_mcp_error)?;
+    Ok(CallToolResult::error(vec![ContentBlock::text(message)]))
 }
 fn to_mcp_error(error: AppError) -> McpError {
     match error {

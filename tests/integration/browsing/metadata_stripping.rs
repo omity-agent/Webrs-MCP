@@ -1,22 +1,14 @@
 use crate::assertions::JsonProbe as _;
-use crate::listener::LocalServer;
-use alloc::sync::Arc;
-use axum::{
-    Json, Router,
-    routing::{get, post},
-};
+use crate::{factories::TestConfig as _, listener::LocalServer};
+use axum::{Json, Router, routing::post};
 use rmcp::serde_json::{Value, json};
-use web_rs::{
-    net::secure_client,
-    page::{PageFetcher, fetcher::PageSource, reader::ReaderCredentials},
-};
+use web_rs::page::{PageFetcher, fetcher::PageSource, reader::ReaderCredentials};
 fn client(server: &LocalServer, learn: bool) -> PageFetcher {
     let mut settings = server.settings();
     if learn {
         settings.direct_fetch.microsoft_learn_hosts = vec!["127.0.0.1".to_owned()];
     }
-    let http = secure_client(&settings.http, &settings.ssrf).unwrap();
-    PageFetcher::new(Arc::new(settings), http)
+    settings.page_fetcher()
 }
 #[tokio::test]
 async fn learn_strips_only_complete_leading_metadata_and_preserves_body_bytes() {
@@ -33,11 +25,7 @@ async fn learn_strips_only_complete_leading_metadata_and_preserves_body_bytes() 
         ("# Title\n\n---\n\nBody", "# Title\n\n---\n\nBody"),
         ("---\ntitle: Incomplete\n", "---\ntitle: Incomplete\n"),
     ] {
-        let server = LocalServer::start(Router::new().route(
-            "/en-us/docs/page",
-            get(move || async move { ([("content-type", "text/markdown")], markdown) }),
-        ))
-        .await;
+        let server = LocalServer::document("/en-us/docs/page", "text/markdown", markdown).await;
         let url = format!("{}/en-us/docs/page", server.address);
         let page = client(&server, true).fetch(&url, None).await.unwrap();
         assert_eq!(page.markdown.as_ref(), expected);
@@ -73,8 +61,7 @@ async fn learn_metadata_is_removed_from_single_and_batch_remote_reader_pages() {
     settings.direct_fetch.microsoft_learn_hosts = vec!["127.0.0.1".to_owned()];
     settings.jina.endpoint = format!("{}/jina", server.address);
     settings.tinyfish.endpoint = format!("{}/tinyfish", server.address);
-    let http = secure_client(&settings.http, &settings.ssrf).unwrap();
-    let fetcher = PageFetcher::new(Arc::new(settings), http);
+    let fetcher = settings.page_fetcher();
     let urls = ["first", "second"].map(|name| format!("{}/en-us/docs/{name}", server.address));
     for credentials in [
         ReaderCredentials::new(web_rs::provider::Provider::Jina, Some("key".to_owned())),

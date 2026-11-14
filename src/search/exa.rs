@@ -76,7 +76,7 @@ pub(super) fn payload<'request>(
 }
 pub(super) fn decode(body: &[u8]) -> Result<Vec<SearchResult>> {
     let response: Response = sonic_rs::from_slice(body)
-        .map_err(|error| AppError::client(format!("Exa returned malformed JSON: {error}")))?;
+        .map_err(|error| AppError::upstream(format!("Exa returned malformed JSON: {error}")))?;
     Ok(response
         .results
         .into_iter()

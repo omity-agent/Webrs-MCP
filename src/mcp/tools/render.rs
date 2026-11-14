@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    cli::oneshot::OutputFormat,
+    cli::oneshot::{OutputFormat, SingleRequest},
     error::AppError,
     models::{
         FilesystemResponse, FindMatch, FindPage, FindResponse, OpenPage, OpenResponse, OpenResult,
@@ -16,8 +16,26 @@ pub(crate) enum ToolOutput {
     Open(OpenResponse),
     Find(FindResponse),
     Filesystem(FilesystemResponse),
+    Failure { error: String },
 }
 impl ToolOutput {
+    #[expect(
+        clippy::pattern_type_mismatch,
+        reason = "Borrowing the CLI request preserves the original URL without cloning the request."
+    )]
+    pub(crate) fn command_error(request: &SingleRequest, failure: &AppError) -> Self {
+        let error = failure.client_message();
+        match request {
+            SingleRequest::Open(open) => Self::Open(OpenResponse {
+                results: vec![OpenResult::Failure {
+                    url: open.url.clone(),
+                    error,
+                }],
+                warning: None,
+            }),
+            SingleRequest::Search(_) => Self::Failure { error },
+        }
+    }
     pub(crate) fn structured(&self) -> Result<rmcp::serde_json::Value> {
         rmcp::serde_json::to_value(self)
             .map_err(|error| AppError::internal(format!("failed to encode tool response: {error}")))
@@ -44,6 +62,7 @@ impl ToolOutput {
                 (!response.error.is_empty()).then_some(response.error.as_str())
             }
             Self::Search(_) | Self::Find(_) => None,
+            Self::Failure { error } => Some(error),
         }
     }
     #[must_use]
@@ -57,6 +76,11 @@ impl ToolOutput {
             Self::Open(response) => open_text(response),
             Self::Find(response) => find_text(response),
             Self::Filesystem(response) => filesystem_text(response),
+            Self::Failure { error } => {
+                let mut xml = PseudoXml::new();
+                xml.text("ERROR", error);
+                xml.finish()
+            }
         }
     }
 }

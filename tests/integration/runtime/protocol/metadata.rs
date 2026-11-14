@@ -4,28 +4,28 @@ use crate::{
     rpc::{Endpoint, response},
 };
 use reqwest::StatusCode;
-use rmcp::serde_json::{Value, json};
+use rmcp::{
+    model::ProtocolVersion,
+    serde_json::{Value, json},
+};
 use web_rs::config;
 #[tokio::test]
 async fn stateless_requests_require_metadata_and_matching_routing_headers() {
     let endpoint = Endpoint::configured(config::load_embedded().unwrap()).await;
-    for missing in [
-        "_meta",
-        "io.modelcontextprotocol/protocolVersion",
-        "io.modelcontextprotocol/clientCapabilities",
+    for (container, missing) in [
+        ("/params", "_meta"),
+        ("/params/_meta", "io.modelcontextprotocol/protocolVersion"),
+        (
+            "/params/_meta",
+            "io.modelcontextprotocol/clientCapabilities",
+        ),
     ] {
         let mut body = request(STATELESS, "tools/list", json!({}));
-        let params = body.get_mut("params").unwrap().as_object_mut().unwrap();
-        if missing == "_meta" {
-            params.remove(missing);
-        } else {
-            params
-                .get_mut("_meta")
-                .unwrap()
-                .as_object_mut()
-                .unwrap()
-                .remove(missing);
-        }
+        body.pointer_mut(container)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(missing);
         let reply = response(endpoint.post(&body, STATELESS), StatusCode::BAD_REQUEST).await;
         assert_eq!(reply.at("/error/code"), &json!(-32602_i64));
         assert!(reply.get("result").is_none());
@@ -64,19 +64,10 @@ async fn unsupported_protocol_reports_supported_revisions_and_http_methods_are_p
     *body
         .pointer_mut("/params/_meta/io.modelcontextprotocol~1protocolVersion")
         .unwrap() = json!(unknown);
-    let reply = response(
-        endpoint
-            .post(&body, unknown)
-            .header("mcp-method", "tools/list"),
-        StatusCode::BAD_REQUEST,
-    )
-    .await;
-    assert_eq!(reply.at("/error/code"), &json!(-32022_i64));
-    assert_eq!(reply.at("/error/data/requested"), &json!(unknown));
-    assert_eq!(
-        reply.at("/error/data/supported"),
-        &json!([HANDSHAKE, STATELESS])
-    );
+    let reply = response(endpoint.post(&body, unknown), StatusCode::BAD_REQUEST).await;
+    reply.includes(json!({"error": {
+        "code": -32022_i64, "data": {"requested": unknown, "supported": ProtocolVersion::KNOWN_VERSIONS}
+    }}));
     for method in [reqwest::Method::GET, reqwest::Method::DELETE] {
         let response = endpoint
             .client

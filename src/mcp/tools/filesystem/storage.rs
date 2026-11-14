@@ -102,7 +102,7 @@ fn index_cache(root: &Path) -> Result<HashMap<String, CachedPage>> {
     let mut cache = HashMap::new();
     for raw_entry in WalkDir::new(root).follow_links(false) {
         let entry = raw_entry.map_err(|error| {
-            AppError::client(format!("failed to scan {}: {error}", root.display()))
+            AppError::internal(format!("failed to scan {}: {error}", root.display()))
         })?;
         if entry.file_name() != ".url.txt" {
             continue;
@@ -110,7 +110,7 @@ fn index_cache(root: &Path) -> Result<HashMap<String, CachedPage>> {
         let metadata = std::fs::metadata(entry.path())
             .map_err(|error| io_error("inspect cached page URL", entry.path(), &error))?;
         if !metadata.is_file() {
-            return Err(AppError::client(format!(
+            return Err(AppError::internal(format!(
                 "cached page URL marker is not a file: {}",
                 entry.path().display()
             )));
@@ -120,7 +120,7 @@ fn index_cache(root: &Path) -> Result<HashMap<String, CachedPage>> {
         let content_metadata = std::fs::metadata(&content_path)
             .map_err(|error| io_error("inspect cached page content", &content_path, &error))?;
         if !content_metadata.is_file() {
-            return Err(AppError::client(format!(
+            return Err(AppError::internal(format!(
                 "cached page content is not a file: {}",
                 content_path.display()
             )));
@@ -129,7 +129,7 @@ fn index_cache(root: &Path) -> Result<HashMap<String, CachedPage>> {
             .map_err(|error| io_error("read cached page URL", &url_path, &error))?;
         let normalized_url = url.trim();
         if normalized_url.is_empty() {
-            return Err(AppError::client(format!(
+            return Err(AppError::internal(format!(
                 "cached page URL is empty: {}",
                 url_path.display()
             )));
@@ -150,5 +150,5 @@ async fn copy_file(source: &Path, destination: &Path) -> Result<()> {
         .map_err(|error| io_error("copy cached page", destination, &error))
 }
 fn io_error(operation: &str, path: &Path, error: &std::io::Error) -> AppError {
-    AppError::client(format!("{operation} at {} failed: {error}", path.display()))
+    AppError::internal(format!("{operation} at {} failed: {error}", path.display()))
 }

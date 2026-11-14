@@ -40,8 +40,6 @@ pub struct JinaConfig {
     pub respond_with: String,
     pub retain_images: String,
     pub with_shadow_dom: bool,
-    pub arxiv_pdf_url_prefix: String,
-    pub arxiv_html_url_prefix: String,
     pub viewport: JinaViewportConfig,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -104,6 +102,7 @@ pub struct AppConfig {
     pub providers: crate::provider::ProviderSelection,
     pub search: crate::config::SearchConfig,
     pub fetch: crate::config::FetchConfig,
+    pub arxiv: crate::config::ArxivConfig,
     pub keenable: crate::config::KeenableConfig,
     pub http: HttpConfig,
     pub jina: JinaConfig,
@@ -121,6 +120,7 @@ impl AppConfig {
         self.environment.validate_environment()?;
         self.search.validate()?;
         self.fetch.validate()?;
+        self.arxiv.validate()?;
         self.keenable.validate()?;
         validation::positive(&self.chunking.chunk_tokens, "chunking.chunk_tokens")?;
         validation::concurrency_limit(
@@ -161,11 +161,6 @@ impl AppConfig {
         validation::endpoint(&self.jina.endpoint, "jina.endpoint")?;
         validation::endpoint(&self.tinyfish.endpoint, "tinyfish.endpoint")?;
         validation::tinyfish(&self.tinyfish)?;
-        validation::endpoint(&self.jina.arxiv_pdf_url_prefix, "jina.arxiv_pdf_url_prefix")?;
-        validation::endpoint(
-            &self.jina.arxiv_html_url_prefix,
-            "jina.arxiv_html_url_prefix",
-        )?;
         validation::endpoint(
             &self.direct_fetch.npm_registry_url_prefix,
             "direct_fetch.npm_registry_url_prefix",

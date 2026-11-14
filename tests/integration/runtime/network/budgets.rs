@@ -1,4 +1,4 @@
-use crate::{listener::LocalServer, upstream::query};
+use crate::{factories::TestConfig as _, listener::LocalServer, upstream::query};
 use alloc::sync::Arc;
 use axum::{
     Router,
@@ -11,10 +11,7 @@ use bytes::Bytes;
 use core::{convert::Infallible, time::Duration};
 use futures::{StreamExt as _, stream};
 use tokio::sync::Notify;
-use web_rs::{
-    net::secure_client,
-    search::{SearchClient, SearchCredentials},
-};
+use web_rs::search::{SearchClient, SearchCredentials};
 #[tokio::test]
 async fn declared_and_streamed_bodies_enforce_exact_limits_but_resolution_skips_content() {
     let server = LocalServer::start(
@@ -33,7 +30,7 @@ async fn declared_and_streamed_bodies_enforce_exact_limits_but_resolution_skips_
     .await;
     let mut settings = server.settings();
     settings.http.max_response_bytes = 6;
-    let client = secure_client(&settings.http, &settings.ssrf).unwrap();
+    let client = settings.http_client();
     for path in ["/declared", "/streamed"] {
         let url = format!("{}{path}", server.address);
         assert_eq!(
@@ -52,7 +49,7 @@ async fn declared_and_streamed_bodies_enforce_exact_limits_but_resolution_skips_
         assert!(error.client_message().contains("5 byte limit"), "{error}");
     }
     settings.http.max_response_bytes = 1;
-    let resolving = secure_client(&settings.http, &settings.ssrf).unwrap();
+    let resolving = settings.http_client();
     let url = format!("{}/declared", server.address);
     assert_eq!(
         resolving.resolve_url(&url, 5.0).await.unwrap().as_str(),
@@ -83,10 +80,7 @@ async fn provider_posts_obey_body_limits_and_never_replay_across_redirects() {
         let mut settings = server.settings();
         settings.search.exa.endpoint = format!("{}{path}", server.address);
         settings.http.max_response_bytes = limit;
-        let search = SearchClient::new(
-            &settings,
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let search = settings.search_client();
         let error = search
             .search_many(
                 &[query("test")],
@@ -125,7 +119,7 @@ async fn cloned_http_clients_share_body_permits_and_queue_time_counts_toward_dea
     let mut settings = server.settings();
     settings.http.max_concurrent_requests = 1;
     settings.http.timeout_seconds = 0.1_f64;
-    let client = secure_client(&settings.http, &settings.ssrf).unwrap();
+    let client = settings.http_client();
     let direct = client.clone();
     let url = format!("{}/hold", server.address);
     let holding = tokio::spawn(async move { direct.get(&url, HeaderMap::new(), 5.0).await });

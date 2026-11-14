@@ -23,6 +23,7 @@ pub type OctenConfig = services::OctenConfig;
 pub type KeenableConfig = services::KeenableConfig;
 pub type SearchConfig = services::SearchConfig;
 pub type FetchConfig = retrieval::FetchConfig;
+pub type ArxivConfig = retrieval::ArxivConfig;
 pub type ContentsConfig = retrieval::ContentsConfig;
 pub type ExtractConfig = retrieval::ExtractConfig;
 pub type IndexedFetchConfig = retrieval::IndexedFetchConfig;

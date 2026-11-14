@@ -33,9 +33,17 @@ pub fn extract_content(
     status_code: u16,
     headers: &HeaderMap,
     body: &[u8],
+    max_bytes: usize,
 ) -> Result<String> {
-    extract_response(target, status_code, headers, body, ResponsePurpose::Content)?
-        .ok_or_else(|| AppError::internal("accepted direct content was missing"))
+    extract_response(
+        target,
+        status_code,
+        headers,
+        body,
+        max_bytes,
+        ResponsePurpose::Content,
+    )?
+    .ok_or_else(|| AppError::internal("accepted direct content was missing"))
 }
 pub(crate) fn extract_probe_content(
     target: &DirectFetchTarget,
@@ -48,6 +56,7 @@ pub(crate) fn extract_probe_content(
         status_code,
         headers,
         body,
+        body.len(),
         ResponsePurpose::MissingProbe,
     )
 }
@@ -56,6 +65,7 @@ fn extract_response(
     status_code: u16,
     headers: &HeaderMap,
     body: &[u8],
+    max_bytes: usize,
     purpose: ResponsePurpose,
 ) -> Result<Option<String>> {
     match (purpose, status_code) {
@@ -68,7 +78,7 @@ fn extract_response(
         ResponseFormat::Markdown | ResponseFormat::Text => {
             decode_text(target.response_format, body)
         }
-        ResponseFormat::RustdocJson => format_rustdoc_json(headers, body),
+        ResponseFormat::RustdocJson => format_rustdoc_json(headers, body, max_bytes),
         ResponseFormat::MediaWikiApi => extract_mediawiki_content(body),
         ResponseFormat::PackageRegistryJson => {
             let payload = package_registry_payload(body)?;

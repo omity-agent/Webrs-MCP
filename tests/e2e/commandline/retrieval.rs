@@ -5,18 +5,29 @@ use crate::{
         PAGE, assert_success, invoke, invoke_with_env, renamed_settings, settings_file, stdout,
     },
 };
-use axum::{
-    Json, Router,
-    routing::{get, post},
-};
+use axum::{Json, Router, routing::post};
 use rmcp::serde_json::{Value, json};
 #[tokio::test]
+async fn failed_open_reports_its_error_once_and_exits_unsuccessfully() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/unavailable", listener.local_addr().unwrap());
+    drop(listener);
+    let file = settings_file(&renamed_settings());
+    for format in ["json", "agent"] {
+        let output = invoke(file.path(), &["browse", &url, "--format", format]).await;
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("web command failed"));
+        if format == "json" {
+            let response: Value = sonic_rs::from_str(stdout(&output)).unwrap();
+            assert_ne!(response.text("/results/0/error"), "");
+        } else {
+            assert!(stdout(&output).contains("<ERROR>"));
+        }
+    }
+}
+#[tokio::test]
 async fn configured_open_delivers_full_local_content_in_json_and_xml() {
-    let server = LocalServer::start(Router::new().route(
-        "/page",
-        get(|| async { ([("content-type", "text/markdown")], PAGE) }),
-    ))
-    .await;
+    let server = LocalServer::document("/page", "text/markdown", PAGE).await;
     let mut settings = renamed_settings();
     settings.chunking.chunk_tokens = 2;
     let file = settings_file(&settings);
@@ -81,66 +92,38 @@ async fn providers_use_environment_keys_and_search_defaults_to_keyless_keenable(
     settings.tinyfish.endpoint = format!("{}/tinyfish", server.address);
     let file = settings_file(&settings);
     let url = format!("{}/missing", server.address);
-    for environment in [vec![], vec![("KEENABLE_API_KEY", "search-key")]] {
-        let output = invoke_with_env(
-            file.path(),
-            &["lookup", "topic", "--format", "json"],
-            &environment,
-        )
-        .await;
-        assert_success(&output);
-    }
-    let search_calls = server.visits.lock().await.clone();
-    assert_eq!(search_calls.len(), 2);
-    assert!(
-        search_calls
-            .first()
-            .unwrap()
-            .headers
-            .get("x-api-key")
-            .is_none()
-    );
-    assert_eq!(
-        search_calls
-            .last()
-            .unwrap()
-            .headers
-            .get("x-api-key")
-            .unwrap(),
-        "search-key"
-    );
-    for provider in ["exa", "octen", "keenable"] {
-        let output = invoke_with_env(
-            file.path(),
-            &[
-                "--search-provider",
-                provider,
-                "lookup",
-                "topic",
-                "--format",
-                "json",
-            ],
-            &[
-                ("EXA_API_KEY", "exa-key"),
-                ("OCTEN_API_KEY", "octen-key"),
-                ("KEENABLE_API_KEY", "keenable-key"),
-            ],
-        )
-        .await;
+    let keys = [
+        ("EXA_API_KEY", "exa-key"),
+        ("OCTEN_API_KEY", "octen-key"),
+        ("KEENABLE_API_KEY", "keenable-key"),
+    ];
+    for (provider, expected) in [
+        ("", None),
+        ("", Some("keenable-key")),
+        ("exa", Some("exa-key")),
+        ("octen", Some("octen-key")),
+        ("keenable", Some("keenable-key")),
+    ] {
+        let mut arguments = vec!["lookup", "topic", "--format", "json"];
+        if !provider.is_empty() {
+            arguments.extend(["--search-provider", provider]);
+        }
+        let environment = if expected.is_some() {
+            keys.as_slice()
+        } else {
+            &[]
+        };
+        let output = invoke_with_env(file.path(), &arguments, environment).await;
         assert_success(&output);
         let visits = server.visits.lock().await;
+        let sent = visits.last().unwrap().headers.get("x-api-key");
         assert_eq!(
-            visits
-                .last()
-                .unwrap()
-                .headers
-                .get("x-api-key")
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            format!("{provider}-key")
+            sent.map(axum::http::HeaderValue::as_bytes),
+            expected.map(str::as_bytes)
         );
+        drop(visits);
     }
+    assert_eq!(server.visits.lock().await.len(), 5);
     for (provider, variable, route, header, expected) in [
         (
             "jina",
@@ -176,7 +159,7 @@ async fn providers_use_environment_keys_and_search_defaults_to_keyless_keenable(
         .await;
         assert_success(&output);
         let response: Value = sonic_rs::from_str(stdout(&output)).unwrap();
-        assert_eq!(response.at("/results/0/page/content"), &json!(PAGE));
+        response.includes(json!({"results": [{"page": {"content": PAGE}}]}));
         let visits = server.visits.lock().await;
         let request = visits.iter().find(|visit| visit.uri == route).unwrap();
         assert_eq!(request.headers.get(header).unwrap(), expected);

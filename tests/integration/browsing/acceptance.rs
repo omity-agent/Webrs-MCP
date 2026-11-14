@@ -14,16 +14,29 @@ pub(super) async fn receive(
     format: ResponseFormat,
     status: StatusCode,
     content_type: Option<&'static str>,
-    body: &'static [u8],
+    body: &[u8],
 ) -> web_rs::Result<String> {
+    receive_bounded(format, status, content_type, body, None).await
+}
+pub(super) async fn receive_bounded(
+    format: ResponseFormat,
+    status: StatusCode,
+    content_type: Option<&'static str>,
+    body: &[u8],
+    max_bytes: Option<usize>,
+) -> web_rs::Result<String> {
+    let payload = bytes::Bytes::copy_from_slice(body);
     let server = LocalServer::start(Router::new().route(
         "/content",
-        get(move || async move {
-            let mut builder = Response::builder().status(status);
-            if let Some(value) = content_type {
-                builder = builder.header(CONTENT_TYPE, value);
+        get(move || {
+            let content = payload.clone();
+            async move {
+                let mut builder = Response::builder().status(status);
+                if let Some(value) = content_type {
+                    builder = builder.header(CONTENT_TYPE, value);
+                }
+                builder.body(Body::from(content)).unwrap()
             }
-            builder.body(Body::from(body)).unwrap()
         }),
     ))
     .await;
@@ -31,7 +44,12 @@ pub(super) async fn receive(
     let url = format!("{}/content", server.address);
     let response = secure_client(&settings.http, &settings.ssrf)
         .unwrap()
-        .get(&url, HeaderMap::new(), 5.0)
+        .get_with_body_limit(
+            &url,
+            HeaderMap::new(),
+            5.0,
+            max_bytes.unwrap_or(settings.http.max_response_bytes),
+        )
         .await?;
     let mut target = DirectFetchTarget::text(&url, &url);
     target.response_format = format;
@@ -40,6 +58,7 @@ pub(super) async fn receive(
         response.status.as_u16(),
         &response.headers,
         &response.body,
+        max_bytes.unwrap_or(settings.http.max_response_bytes),
     )
 }
 #[tokio::test]

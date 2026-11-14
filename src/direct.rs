@@ -2,6 +2,7 @@
     clippy::pub_use,
     reason = "The facade exposes domain types without duplicating their definitions."
 )]
+pub(crate) mod arxiv;
 pub mod content;
 pub mod fetch;
 pub mod sites;

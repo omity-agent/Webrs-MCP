@@ -1,5 +1,6 @@
 use crate::{
     assertions::JsonProbe as _,
+    factories::TestConfig as _,
     listener::LocalServer,
     upstream::{Upstream, query},
 };
@@ -11,11 +12,7 @@ use core::{
 };
 use reqwest::StatusCode;
 use rmcp::serde_json::json;
-use web_rs::{
-    net::secure_client,
-    provider::Provider,
-    search::{SearchClient, SearchCredentials},
-};
+use web_rs::{provider::Provider, search::SearchCredentials};
 #[tokio::test]
 async fn keenable_selects_endpoint_authentication_and_maps_filters_and_snippets() {
     let upstream = Upstream::json(&json!({"results": [{
@@ -30,10 +27,7 @@ async fn keenable_selects_endpoint_authentication_and_maps_filters_and_snippets(
         } else {
             settings.search.keenable.endpoint.push_str("/unused");
         }
-        let client = SearchClient::new(
-            &settings,
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let client = settings.search_client();
         let mut request = query("topic site:Example.org -site:ads.org");
         request.recency = Some(7);
         let batch = client
@@ -60,18 +54,11 @@ async fn keenable_selects_endpoint_authentication_and_maps_filters_and_snippets(
             captured.headers.get("x-keenable-title").unwrap(),
             settings.keenable.app_title.as_str()
         );
-        for (field, value) in [
-            ("/query", json!("topic")),
-            ("/site", json!("example.org")),
-            ("/exclude_domains", json!(["ads.org"])),
-            ("/max_results", json!(settings.search.num_results)),
-            (
-                "/snippet_max_length",
-                json!(settings.search.keenable.snippet_max_length),
-            ),
-        ] {
-            assert_eq!(captured.body.pointer(field), Some(&value));
-        }
+        captured.body.includes(json!({
+            "query": "topic", "site": "example.org", "exclude_domains": ["ads.org"],
+            "max_results": settings.search.num_results,
+            "snippet_max_length": settings.search.keenable.snippet_max_length
+        }));
         chrono::DateTime::parse_from_rfc3339(captured.body.text("/published_after")).unwrap();
     }
 }
@@ -93,10 +80,7 @@ async fn keenable_rate_limit_waits_share_the_deadline_and_billing_errors_do_not_
         }))).await;
         let mut settings = server.settings();
         settings.http.timeout_seconds = budget;
-        let client = SearchClient::new(
-            &settings,
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        );
+        let client = settings.search_client();
         let started = tokio::time::Instant::now();
         let result = client
             .search_many(

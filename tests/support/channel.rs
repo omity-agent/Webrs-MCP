@@ -3,6 +3,16 @@ use core::time::Duration;
 use rmcp::{serde_json::Value, service::serve_directly};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, duplex};
 use web_rs::mcp::tools::ToolService;
+pub(crate) async fn tool(service: ToolService, name: &str, arguments: Value) -> Value {
+    call(
+        service,
+        "tools/call",
+        rmcp::serde_json::json!({
+            "name": name, "arguments": arguments
+        }),
+    )
+    .await
+}
 pub(crate) async fn call(service: ToolService, method: &str, params: Value) -> Value {
     let (client_io, server_io) = duplex(0x0001_0000);
     let running = serve_directly(service, server_io, None);

@@ -34,6 +34,55 @@ pub struct IndexedFetchConfig {
     pub max_chars: u32,
     pub live: bool,
 }
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArxivConfig {
+    pub hosts: Vec<String>,
+    pub source_url_prefix: String,
+    pub html_url_prefix: String,
+    pub pandoc: String,
+    pub timeout_seconds: f64,
+    pub max_concurrent_conversions: usize,
+    pub max_source_bytes: usize,
+    pub max_unpacked_bytes: usize,
+    pub max_output_bytes: usize,
+    pub max_files: usize,
+    pub max_include_depth: usize,
+}
+impl ArxivConfig {
+    pub(super) fn validate(&self) -> Result<()> {
+        for (value, path) in [
+            (&self.source_url_prefix, "arxiv.source_url_prefix"),
+            (&self.html_url_prefix, "arxiv.html_url_prefix"),
+        ] {
+            validation::endpoint(value, path)?;
+            if !value.ends_with('/') {
+                return Err(AppError::config(format!("{path} must end with /")));
+            }
+        }
+        if self.hosts.is_empty() || self.hosts.iter().any(|host| host.trim().is_empty()) {
+            return Err(AppError::config("arxiv.hosts must contain nonempty hosts"));
+        }
+        if self.pandoc.trim().is_empty() {
+            return Err(AppError::config("arxiv.pandoc must not be empty"));
+        }
+        validation::positive_float(self.timeout_seconds, "arxiv.timeout_seconds")?;
+        validation::concurrency_limit(
+            self.max_concurrent_conversions,
+            "arxiv.max_concurrent_conversions",
+        )?;
+        for (value, path) in [
+            (self.max_source_bytes, "arxiv.max_source_bytes"),
+            (self.max_unpacked_bytes, "arxiv.max_unpacked_bytes"),
+            (self.max_output_bytes, "arxiv.max_output_bytes"),
+            (self.max_files, "arxiv.max_files"),
+            (self.max_include_depth, "arxiv.max_include_depth"),
+        ] {
+            validation::positive(&value, path)?;
+        }
+        Ok(())
+    }
+}
 impl FetchConfig {
     pub(super) fn validate(&self) -> Result<()> {
         validation::endpoint(&self.exa.endpoint, "fetch.exa.endpoint")?;

@@ -85,8 +85,13 @@ fn failure(response: &FetchResponse) -> AppError {
     } else {
         ""
     };
-    AppError::upstream(format!(
+    let message = format!(
         "Keenable returned HTTP {}.{action} {details}",
         response.status.as_u16()
-    ))
+    );
+    if response.status.is_client_error() && response.status != StatusCode::TOO_MANY_REQUESTS {
+        AppError::client(message)
+    } else {
+        AppError::upstream(message)
+    }
 }

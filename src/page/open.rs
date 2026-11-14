@@ -16,6 +16,7 @@ pub fn open_page(
     chunker: &TokenChunker,
     warnings: &mut Warnings,
 ) -> Result<OpenPage> {
+    warnings.extend(page.warnings.iter().cloned());
     let Some(ChunkSelection { chunk: chunk_index }) = selection else {
         return Ok(OpenPage {
             partition: None,

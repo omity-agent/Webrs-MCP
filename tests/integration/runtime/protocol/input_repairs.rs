@@ -23,15 +23,11 @@ async fn normalized_requests_reach_the_provider_with_visible_repairs_and_raw_out
         StatusCode::OK,
     )
     .await;
-    assert_eq!(reply.at("/result/isError"), &json!(false), "{reply}");
-    assert_eq!(
-        reply.at("/result/structuredContent/results/0/title"),
-        &json!("A&B <title>")
-    );
-    assert_eq!(
-        reply.at("/result/structuredContent/results/0/highlight"),
-        &json!("raw <match> & text")
-    );
+    reply.includes(json!({"result": {
+        "isError": false, "structuredContent": {"results": [{
+            "title": "A&B <title>", "highlight": "raw <match> & text"
+        }]}
+    }}));
     let text = reply.text("/result/content/0/text");
     assert!(text.contains("<TITLE>\nA&B <title>\n</TITLE>"));
     assert!(text.contains("<HIGHLIGHT>\nraw <match> & text\n</HIGHLIGHT>"));
@@ -48,9 +44,9 @@ async fn normalized_requests_reach_the_provider_with_visible_repairs_and_raw_out
     let calls = upstream.requests.lock().await.clone();
     assert_eq!(calls.len(), 1);
     let captured = calls.first().unwrap();
-    assert_eq!(captured.body.at("/query"), &json!("one"));
-    assert_eq!(captured.body.at("/includeDomains"), &json!(["example.org"]));
-    assert_eq!(captured.body.at("/category"), &json!("research paper"));
+    captured.body.includes(json!({
+        "query": "one", "includeDomains": ["example.org"], "category": "research paper"
+    }));
     for (arguments, expected) in [
         (
             json ! ({ "outer" : [{ "inner" : { "term" : "inferred query" } }] }),

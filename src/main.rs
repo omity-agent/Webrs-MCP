@@ -1,8 +1,9 @@
 use anyhow::Context as _;
+use std::process::ExitCode;
 use tracing_subscriber::{EnvFilter, fmt};
 use web_rs::{app, cli::Cli, config};
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     let config_path =
         Cli::config_path_from(std::env::args_os()).unwrap_or_else(|error| error.exit());
     let app_config = config_path
@@ -15,8 +16,7 @@ async fn main() -> anyhow::Result<()> {
     install_tracing(&app_config.server.log_level)?;
     app::run(app_config, options)
         .await
-        .context("web command failed")?;
-    Ok(())
+        .context("web command failed")
 }
 fn install_tracing(log_level: &str) -> anyhow::Result<()> {
     let directives = match std::env::var("RUST_LOG") {

@@ -1,20 +1,20 @@
+use super::payload;
 use crate::{Result, error::AppError};
-use flate2::read::GzDecoder;
 use reqwest::header::{CONTENT_TYPE, HeaderMap};
 use rustdoc_types::{Crate, FORMAT_VERSION, Id, ItemEnum};
-use std::{collections::HashSet, io::Read as _};
+use std::collections::HashSet;
 mod items;
 mod signatures;
 #[expect(
     clippy::missing_inline_in_public_items,
     reason = "Rustdoc JSON conversion decompresses, deserializes, and renders a complete document."
 )]
-pub fn format_rustdoc_json(headers: &HeaderMap, body: &[u8]) -> Result<String> {
+pub fn format_rustdoc_json(headers: &HeaderMap, body: &[u8], max_bytes: usize) -> Result<String> {
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| AppError::client("Rustdoc JSON response has no valid Content-Type."))?;
-    let decoded = decode_payload(content_type, body)?;
+    let decoded = payload::decode(content_type, body, max_bytes)?;
     let document: Crate = sonic_rs::from_slice(&decoded)
         .map_err(|error| AppError::client(format!("Rustdoc JSON is malformed: {error}")))?;
     if document.format_version > FORMAT_VERSION {
@@ -24,25 +24,6 @@ pub fn format_rustdoc_json(headers: &HeaderMap, body: &[u8]) -> Result<String> {
         )));
     }
     render_document(&document)
-}
-fn decode_payload(content_type: &str, body: &[u8]) -> Result<Vec<u8>> {
-    let media_type = content_type.split(';').next().map_or("", str::trim);
-    match media_type {
-        "application/json" => Ok(body.to_owned()),
-        "application/gzip" => {
-            let mut decoder = GzDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded).map_err(|error| {
-                AppError::client(format!("Rustdoc JSON gzip is malformed: {error}"))
-            })?;
-            Ok(decoded)
-        }
-        "application/zstd" => zstd::stream::decode_all(body)
-            .map_err(|error| AppError::client(format!("Rustdoc JSON zstd is malformed: {error}"))),
-        _ => Err(AppError::client(format!(
-            "Rustdoc JSON returned unsupported Content-Type {content_type}."
-        ))),
-    }
 }
 #[expect(
     clippy::pattern_type_mismatch,

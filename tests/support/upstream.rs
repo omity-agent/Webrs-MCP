@@ -1,4 +1,4 @@
-use crate::listener::LocalServer;
+use crate::{factories::TestConfig as _, listener::LocalServer};
 use alloc::sync::Arc;
 use axum::{
     Router,
@@ -9,7 +9,7 @@ use axum::{
 };
 use rmcp::serde_json::Value;
 use tokio::sync::Mutex;
-use web_rs::{models::SearchQueryRequest, net::secure_client, search::SearchClient};
+use web_rs::{models::SearchQueryRequest, search::SearchClient};
 #[derive(Clone)]
 pub(crate) struct Captured {
     pub headers: HeaderMap,
@@ -51,11 +51,7 @@ impl Upstream {
         .await
     }
     pub fn search_client(&self) -> SearchClient {
-        let settings = self.server.settings();
-        SearchClient::new(
-            &settings,
-            secure_client(&settings.http, &settings.ssrf).unwrap(),
-        )
+        self.server.settings().search_client()
     }
 }
 async fn capture(

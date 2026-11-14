@@ -71,7 +71,7 @@ pub(super) async fn read(
                     entry.url
                 ))
             }),
-            "failed" => Err(AppError::upstream(format!(
+            "failed" => Err(AppError::client(format!(
                 "Octen could not fetch {}: {}.",
                 entry.url,
                 entry

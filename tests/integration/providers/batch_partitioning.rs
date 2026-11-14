@@ -57,14 +57,10 @@ async fn tinyfish_partitions_batches_and_restores_content_to_request_order() {
             let headers = &capture.0;
             let body = &capture.1;
             assert_eq!(headers.get("x-api-key").unwrap(), "tinyfish-key");
-            assert_eq!(
-                body.get("format").unwrap(),
-                &json!(settings.tinyfish.format)
-            );
-            assert_eq!(
-                body.get("per_url_timeout_ms").unwrap(),
-                &json!(settings.tinyfish.per_url_timeout_ms)
-            );
+            body.includes(json!({
+                "format": settings.tinyfish.format,
+                "per_url_timeout_ms": settings.tinyfish.per_url_timeout_ms
+            }));
         }
     }
 }

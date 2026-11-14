@@ -7,15 +7,15 @@ use crate::{
     config::ToolKind,
     error::AppError,
     models::{FilesystemResponse, FilesystemSearchArguments},
-    page::{PageContent, reader::ReaderCredentials},
     warnings::Warnings,
 };
 use axum::http::HeaderMap;
-use futures::future::join_all;
+use persistence::materialize;
 use sonic_rs::Value;
 use std::path::PathBuf;
 use storage::Invocation;
 mod arguments;
+mod persistence;
 mod storage;
 struct PageTarget {
     url: String,
@@ -28,7 +28,7 @@ impl ToolService {
         kind: ToolKind,
         arguments: Option<Value>,
         headers: &HeaderMap,
-    ) -> ToolOutput {
+    ) -> Result<ToolOutput> {
         let result = match kind {
             ToolKind::Search => self.filesystem_search(arguments, headers).await,
             ToolKind::Open => self.filesystem_open(arguments, headers).await,
@@ -37,7 +37,11 @@ impl ToolService {
                 self.config().tools.find
             ))),
         };
-        ToolOutput::Filesystem(result.unwrap_or_else(|error| failure_response(&error)))
+        let response = match result {
+            Ok(response) => response,
+            Err(error) => failure_response(error.into_tool_error()?),
+        };
+        Ok(ToolOutput::Filesystem(response))
     }
     async fn filesystem_search(
         &self,
@@ -50,7 +54,8 @@ impl ToolService {
         let result = self
             .search_into_invocation(arguments, headers, &invocation, &mut warnings)
             .await;
-        let mut response = invocation.response(result.err().map(|error| error.client_message()));
+        let error = result.err().map(AppError::into_tool_error).transpose()?;
+        let mut response = invocation.response(error);
         response.warning = warnings.join("\n");
         Ok(response)
     }
@@ -94,7 +99,7 @@ impl ToolService {
             &self.config().headers,
             self.credentials.reader.clone(),
         )?;
-        materialize(self, invocation, targets, credentials.as_ref()).await
+        materialize(self, invocation, targets, credentials.as_ref(), warnings).await
     }
     async fn filesystem_open(
         &self,
@@ -118,71 +123,27 @@ impl ToolService {
                 label: format!("urls[{index}]"),
             })
             .collect();
-        let errors = materialize(self, &invocation, targets, credentials.as_ref())
-            .await
-            .err()
-            .map(|error| error.client_message());
-        Ok(invocation.response(errors))
-    }
-}
-async fn materialize(
-    service: &ToolService,
-    invocation: &Invocation,
-    targets: Vec<PageTarget>,
-    credentials: Option<&ReaderCredentials>,
-) -> Result<()> {
-    invocation
-        .prepare(targets.iter().map(|target| &target.directory))
-        .await?;
-    let pending = targets
-        .iter()
-        .enumerate()
-        .filter(|entry| !invocation.is_cached(&entry.1.url))
-        .map(|entry| (entry.0, entry.1.url.clone()))
-        .collect::<Vec<_>>();
-    let urls = pending
-        .iter()
-        .map(|entry| entry.1.clone())
-        .collect::<Vec<_>>();
-    let fetched = service
-        .runtime
-        .page_fetcher
-        .fetch_many_partial(&urls, credentials)
-        .await;
-    let mut pages: Vec<Option<Result<PageContent>>> = vec![None; targets.len()];
-    for (entry, fetched_page) in pending.into_iter().zip(fetched) {
-        let slot = pages
-            .get_mut(entry.0)
-            .ok_or_else(|| AppError::internal("pending page index was out of bounds"))?;
-        *slot = Some(fetched_page);
-    }
-    let writes = targets.iter().zip(pages).map(|(target, page)| async move {
-        let result = match page {
-            Some(Ok(fetched_page)) => {
-                invocation
-                    .write_page(&target.directory, &target.url, &fetched_page)
-                    .await
-            }
-            Some(Err(error)) => Err(error),
-            None => invocation.copy_cached(&target.directory, &target.url).await,
-        };
-        result.map_err(|error| format!("{}: {}", target.label, error.client_message()))
-    });
-    let errors = join_all(writes)
+        let mut warnings = Warnings::new();
+        let errors = materialize(
+            self,
+            &invocation,
+            targets,
+            credentials.as_ref(),
+            &mut warnings,
+        )
         .await
-        .into_iter()
-        .filter_map(core::result::Result::err)
-        .collect::<Vec<_>>();
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(AppError::client(errors.join("\n")))
+        .err()
+        .map(AppError::into_tool_error)
+        .transpose()?;
+        let mut response = invocation.response(errors);
+        response.warning = warnings.join("\n");
+        Ok(response)
     }
 }
-fn failure_response(error: &AppError) -> FilesystemResponse {
+const fn failure_response(error: String) -> FilesystemResponse {
     FilesystemResponse {
         output_path: String::new(),
-        error: error.client_message(),
+        error,
         warning: String::new(),
     }
 }

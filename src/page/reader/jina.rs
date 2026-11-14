@@ -33,7 +33,7 @@ impl JinaReaderClient {
     pub async fn read_markdown(&self, url: &str, api_key: &str) -> Result<String> {
         let headers = self.headers(api_key)?;
         let payload = JinaPayload {
-            url: rewrite_arxiv_pdf_url(url, &self.config),
+            url: url.to_owned(),
             viewport: &self.config.jina.viewport,
         };
         let response = self
@@ -99,7 +99,7 @@ fn extract_content(headers: &HeaderMap, body: &[u8]) -> Result<String> {
         |_error| Ok(String::from_utf8_lossy(body).into_owned()),
         |payload| {
             extract_payload_content(&payload).ok_or_else(|| {
-                AppError::client(
+                AppError::upstream(
                     "Jina returned an unsupported response. Retry later or try another URL.",
                 )
             })
@@ -125,17 +125,17 @@ fn extract_event_stream_content(body: &[u8]) -> Result<String> {
     let mut parser = Parser::new();
     parser
         .feed(body)
-        .map_err(|error| AppError::client(format!("Jina SSE parsing failed: {error}")))?;
+        .map_err(|error| AppError::upstream(format!("Jina SSE parsing failed: {error}")))?;
     parser
         .end()
-        .map_err(|error| AppError::client(format!("Jina SSE parsing failed: {error}")))?;
+        .map_err(|error| AppError::upstream(format!("Jina SSE parsing failed: {error}")))?;
     let mut latest_content = None;
     while let Some(frame) = parser.next_frame() {
         if let Frame::Message(message) = frame {
             latest_content = event_stream_content(latest_content, &message.data);
         }
     }
-    latest_content.ok_or_else(|| AppError::client("Jina SSE response contains no page content."))
+    latest_content.ok_or_else(|| AppError::upstream("Jina SSE response contains no page content."))
 }
 fn event_stream_content(latest: Option<String>, data: &str) -> Option<String> {
     if data == "[DONE]" {
@@ -152,13 +152,6 @@ fn insert_header(headers: &mut HeaderMap, name: &'static str, value: &str) -> Re
 }
 const fn header_bool(value: bool) -> &'static str {
     if value { "true" } else { "false" }
-}
-fn rewrite_arxiv_pdf_url(url: &str, config: &AppConfig) -> String {
-    url.strip_prefix(&config.jina.arxiv_pdf_url_prefix)
-        .map_or_else(
-            || url.to_owned(),
-            |suffix| format!("{}{suffix}", config.jina.arxiv_html_url_prefix),
-        )
 }
 #[expect(
     clippy::needless_pass_by_value,

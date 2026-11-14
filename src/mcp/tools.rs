@@ -91,7 +91,7 @@ impl ToolService {
             .resolve(name)
             .ok_or_else(|| AppError::client(format!("Unknown tool: {name}")))?;
         if self.mode == WorkMode::Filesystem {
-            return Ok(self.filesystem_call(kind, arguments, headers).await);
+            return self.filesystem_call(kind, arguments, headers).await;
         }
         match kind {
             ToolKind::Search => self.search_query(arguments, headers).await,
@@ -148,7 +148,7 @@ impl ToolService {
             &self.runtime.processing,
             warnings,
         )
-        .await;
+        .await?;
         Ok(ToolOutput::Open(response))
     }
     async fn find(&self, arguments: Option<Value>, headers: &HeaderMap) -> Result<ToolOutput> {
