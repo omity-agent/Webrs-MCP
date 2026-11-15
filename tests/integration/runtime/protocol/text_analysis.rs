@@ -46,15 +46,7 @@ async fn open_preserves_overlap_order_partial_failures_and_chunk_correction_warn
     assert!(text.ends_with(&format!(
         "</PAGE>\n</3>\n<WARNINGS>\n<WARNING>\n{warning}\n</WARNING>\n</WARNINGS>"
     )));
-    assert_eq!(
-        server
-            .uris()
-            .await
-            .iter()
-            .filter(|uri| *uri == "/page")
-            .count(),
-        2
-    );
+    assert_eq!(server.request_count("/page").await, 2);
 }
 #[tokio::test]
 async fn find_honors_unicode_regex_snippet_and_match_limits_and_validates_before_fetching() {

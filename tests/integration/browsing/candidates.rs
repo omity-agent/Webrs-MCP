@@ -1,5 +1,4 @@
-use crate::listener::LocalServer;
-use alloc::sync::Arc;
+use crate::{factories::TestConfig as _, listener::LocalServer};
 use axum::{
     Json, Router,
     extract::Query,
@@ -8,15 +7,7 @@ use axum::{
 };
 use rmcp::serde_json::json;
 use std::collections::HashMap;
-use web_rs::{
-    config::AppConfig,
-    net::secure_client,
-    page::{PageFetcher, fetcher::PageSource, reader::ReaderCredentials},
-};
-fn fetcher(settings: AppConfig) -> PageFetcher {
-    let client = secure_client(&settings.http, &settings.ssrf).unwrap();
-    PageFetcher::new(Arc::new(settings), client)
-}
+use web_rs::page::{fetcher::PageSource, reader::ReaderCredentials};
 #[tokio::test]
 async fn candidates_follow_the_final_redirect_path_and_preserve_its_query() {
     let server = LocalServer::start(
@@ -37,7 +28,9 @@ async fn candidates_follow_the_final_redirect_path_and_preserve_its_query() {
     )
     .await;
     let original = format!("{}/short", server.address);
-    let page = fetcher(server.settings())
+    let page = server
+        .settings()
+        .page_fetcher()
         .fetch(&original, None)
         .await
         .unwrap();
@@ -91,7 +84,9 @@ async fn soft_404_candidates_share_one_probe_and_yield_to_the_reader() {
     .await;
     let credentials =
         ReaderCredentials::new(web_rs::provider::Provider::Jina, Some("key".to_owned()));
-    let page = fetcher(server.settings())
+    let page = server
+        .settings()
+        .page_fetcher()
         .fetch(&format!("{}/page", server.address), Some(&credentials))
         .await
         .unwrap();
@@ -137,7 +132,7 @@ async fn learn_specialization_follows_redirects_without_affecting_excluded_secti
     .await;
     let mut settings = server.settings();
     settings.direct_fetch.microsoft_learn_hosts = vec!["127.0.0.1".to_owned()];
-    let client = fetcher(settings);
+    let client = settings.page_fetcher();
     let page = client
         .fetch(&format!("{}/short", server.address), None)
         .await

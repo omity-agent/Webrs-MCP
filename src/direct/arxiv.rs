@@ -5,6 +5,7 @@ use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use tokio::sync::Semaphore;
 mod archive;
 mod conversion;
+mod decoding;
 mod expansion;
 mod links;
 pub(crate) use links::Paper;

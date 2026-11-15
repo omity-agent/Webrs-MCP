@@ -40,6 +40,10 @@ impl LocalServer {
             .map(|visit| visit.uri.clone())
             .collect()
     }
+    pub async fn request_count(&self, path: &str) -> usize {
+        let uris = self.uris().await;
+        uris.iter().filter(|uri| uri.as_str() == path).count()
+    }
     pub async fn start(router: Router) -> Self {
         let visits = Arc::new(Mutex::new(Vec::new()));
         let observed = router.layer(middleware::from_fn_with_state(Arc::clone(&visits), record));
@@ -59,25 +63,21 @@ impl LocalServer {
         settings.ssrf.block_private_networks = false;
         settings.ssrf.block_local_hostnames = false;
         let endpoint = format!("{}/api", self.address);
-        settings.search.exa.endpoint.clone_from(&endpoint);
-        settings.search.octen.endpoint.clone_from(&endpoint);
-        settings.search.keenable.endpoint.clone_from(&endpoint);
-        settings.search.jina.endpoint.clone_from(&endpoint);
-        settings.search.tinyfish.endpoint.clone_from(&endpoint);
-        settings.fetch.exa.endpoint.clone_from(&endpoint);
-        settings.fetch.octen.endpoint.clone_from(&endpoint);
-        settings.fetch.keenable.endpoint.clone_from(&endpoint);
-        settings
-            .fetch
-            .keenable
-            .public_endpoint
-            .clone_from(&endpoint);
-        settings
-            .search
-            .keenable
-            .public_endpoint
-            .clone_from(&endpoint);
-        settings.jina.endpoint.clone_from(&endpoint);
+        for target in [
+            &mut settings.search.exa.endpoint,
+            &mut settings.search.octen.endpoint,
+            &mut settings.search.keenable.endpoint,
+            &mut settings.search.jina.endpoint,
+            &mut settings.search.tinyfish.endpoint,
+            &mut settings.fetch.exa.endpoint,
+            &mut settings.fetch.octen.endpoint,
+            &mut settings.fetch.keenable.endpoint,
+            &mut settings.fetch.keenable.public_endpoint,
+            &mut settings.search.keenable.public_endpoint,
+            &mut settings.jina.endpoint,
+        ] {
+            target.clone_from(&endpoint);
+        }
         settings.tinyfish.endpoint = endpoint;
         settings
     }

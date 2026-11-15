@@ -113,6 +113,7 @@ chrono = { version = "*", default-features = false, features = [
     "clock",
     "std",
 ] }
+charset-normalizer-rs = { git = "https://github.com/nickspring/charset-normalizer-rs" }
 clap = { git = "https://github.com/clap-rs/clap", features = [
     "derive",
     "deprecated",

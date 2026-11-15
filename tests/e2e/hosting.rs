@@ -116,7 +116,7 @@ async fn http_mcp_uses_selected_provider_headers_without_reading_environment_key
         let reply: Value = sonic_rs::from_str(&text).unwrap();
         assert_eq!(reply.at("/result/isError"), &json!(failed), "{reply}");
     }
-    assert_eq!(upstream.uris().await.len(), 3);
+    assert_eq!(upstream.request_count("/api").await, 3);
     let visits = upstream.visits.lock().await;
     for (visit, expected) in visits.iter().zip(["request-key", "exa", "exa"]) {
         assert_eq!(visit.headers.get("x-api-key").unwrap(), expected);

@@ -81,13 +81,5 @@ async fn page_batch_deduplicates_io_and_preserves_direct_success_reader_failure_
     assert_eq!(captured.len(), 1);
     let reader_urls = ["b", "blocked", "missing"].map(|path| format!("{}/{path}", server.address));
     assert_eq!(captured.first().unwrap().at("/urls"), &json!(reader_urls));
-    assert_eq!(
-        server
-            .uris()
-            .await
-            .iter()
-            .filter(|uri| *uri == "/direct")
-            .count(),
-        2
-    );
+    assert_eq!(server.request_count("/direct").await, 2);
 }

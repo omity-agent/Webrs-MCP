@@ -137,13 +137,5 @@ async fn cloned_http_clients_share_body_permits_and_queue_time_counts_toward_dea
         .search_many(&[query("recovered")], &key, true)
         .await
         .unwrap();
-    assert_eq!(
-        server
-            .uris()
-            .await
-            .iter()
-            .filter(|uri| *uri == "/api")
-            .count(),
-        1
-    );
+    assert_eq!(server.request_count("/api").await, 1);
 }

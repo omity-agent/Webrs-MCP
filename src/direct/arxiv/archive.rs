@@ -1,4 +1,4 @@
-use super::expansion;
+use super::{decoding, expansion};
 use crate::{Result, config::ArxivConfig, error::AppError};
 use alloc::collections::BTreeMap;
 use core::cmp::Reverse;
@@ -29,8 +29,7 @@ pub(super) fn prepare(body: &[u8], config: &ArxivConfig) -> Result<String> {
         ));
     }
     let files = if content_inspector::inspect(&unpacked).is_text() {
-        let source = String::from_utf8(unpacked)
-            .map_err(|error| AppError::upstream(format!("arXiv source is not UTF-8: {error}")))?;
+        let source = decoding::text(&unpacked, "source.tex", config.max_unpacked_bytes)?;
         BTreeMap::from([("source.tex".to_owned(), source)])
     } else {
         read_archive(&unpacked, config)?
@@ -42,6 +41,7 @@ fn read_archive(body: &[u8], config: &ArxivConfig) -> Result<BTreeMap<String, St
     let mut archive = tar::Archive::new(Cursor::new(body));
     let entries = archive.entries().map_err(|error| archive_error(&error))?;
     let mut files = BTreeMap::new();
+    let mut decoded_bytes = 0;
     let max_file_bytes = u64::try_from(config.max_unpacked_bytes)
         .map_err(|error| AppError::config(format!("arxiv.max_unpacked_bytes: {error}")))?;
     for (index, result) in entries.enumerate() {
@@ -84,9 +84,9 @@ fn read_archive(body: &[u8], config: &ArxivConfig) -> Result<BTreeMap<String, St
                 "arXiv source file exceeds the byte limit.",
             ));
         }
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         entry
-            .read_to_string(&mut text)
+            .read_to_end(&mut bytes)
             .map_err(|error| archive_error(&error))?;
         let name = path
             .components()
@@ -99,6 +99,12 @@ fn read_archive(body: &[u8], config: &ArxivConfig) -> Result<BTreeMap<String, St
             })
             .collect::<Vec<_>>()
             .join("/");
+        let text = decoding::text(
+            &bytes,
+            &name,
+            config.max_unpacked_bytes.saturating_sub(decoded_bytes),
+        )?;
+        decoded_bytes += text.len();
         if files.insert(name, text).is_some() {
             return Err(AppError::upstream(
                 "arXiv source contains duplicate file paths.",

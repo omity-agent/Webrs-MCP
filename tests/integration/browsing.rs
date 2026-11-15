@@ -1,5 +1,6 @@
 mod acceptance;
 mod candidates;
+mod charsets;
 mod formats;
 mod manuscripts;
 mod metadata_stripping;

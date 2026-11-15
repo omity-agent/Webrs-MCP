@@ -4,20 +4,11 @@ use crate::{
     listener::LocalServer,
     process::{Process, renamed_settings, settings_file},
 };
-use axum::{Router, routing::get};
 use rmcp::serde_json::json;
 #[tokio::test]
 async fn stdio_defaults_to_chunks_and_no_chunking_changes_schema_and_content() {
     let content = " alpha".repeat(24);
-    let served = content.clone();
-    let origin = LocalServer::start(Router::new().route(
-        "/page",
-        get(move || {
-            let body = served.clone();
-            async move { ([("content-type", "text/markdown")], body) }
-        }),
-    ))
-    .await;
+    let origin = LocalServer::document("/page", "text/markdown", content.clone()).await;
     let mut settings = renamed_settings();
     settings.chunking.chunk_tokens = 5;
     settings.chunking.overlap_ratio = 0.0_f64;
