@@ -1,0 +1,7 @@
+request_seconds: 35
+probe_seconds: 9
+comparison_bytes: 262144
+pandoc_seconds: 60
+response_bytes: 67108864
+archive_bytes: 134217728
+redirects: 10

@@ -1,4 +1,5 @@
 cargo-features = [
+    "codegen-backend",
     "different-binary-name",
     "metabuild",
     "multiple-build-scripts",
@@ -30,16 +31,18 @@ float_arithmetic = "allow"
 implicit_return = "allow"
 inline_modules = "allow"
 integer_division_remainder_used = "allow"
+many_single_char_names = "allow"
 min_ident_chars = "allow"
 missing_docs_in_private_items = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+missing_safety_doc = "allow"
 missing_trait_methods = "allow"
 module_name_repetitions = "allow"
 multiple_crate_versions = "allow"
 must_use_without_reason = "allow"
 non_ascii_literal = "allow"
-panic = "allow"
+panic_in_result_fn = "allow"
 print_stderr = "allow"
 print_stdout = "allow"
 pub_with_shorthand = "allow"
@@ -50,6 +53,7 @@ semicolon_outside_block = "allow"
 separated_literal_suffix = "allow"
 similar_names = "allow"
 single_call_fn = "allow"
+struct_excessive_bools = "allow"
 tests_outside_test_module = "allow"
 too_many_arguments = "allow"
 too_many_lines = "allow"
@@ -84,99 +88,52 @@ trim-paths = "all"
 codegen-backend = "llvm"
 
 [package]
-name = "web-rs"
-version = "0.1.0"
+name = "webrs"
+version = "0.0.0"
 edition = "2024"
-autotests = false
-
-[lib]
-test = false
-
-[[bin]]
-name = "web"
-path = "src/main.rs"
-test = false
-
-[[test]]
-name = "integration"
-path = "tests/integration/scenarios.rs"
-
-[[test]]
-name = "e2e"
-path = "tests/e2e/journeys.rs"
 
 [dependencies]
-anyhow = { version = "*", public = true }
-axum = { version = "*", features = ["macros"], public = true }
-bytes = { version = "*", public = true }
-chrono = { version = "*", default-features = false, features = [
-    "clock",
-    "std",
-] }
-charset-normalizer-rs = { git = "https://github.com/nickspring/charset-normalizer-rs" }
 clap = { git = "https://github.com/clap-rs/clap", features = [
     "derive",
     "deprecated",
     "string",
     "wrap_help",
-], public = true }
-clap_builder = { git = "https://github.com/clap-rs/clap", public = true }
-content_inspector = "*"
-flate2 = "*"
-fancy-regex = { git = "https://github.com/fancy-regex/fancy-regex", public = true }
-finesse = { git = "https://github.com/ecmwf/aviso-client" }
-futures = { version = "*", public = true }
-http = { version = "*", public = true }
-http-acl = "*"
-http-body-util = "*"
-mimalloc = { git = "https://github.com/microsoft/mimalloc", default-features = false, features = [
-    "opt_arch",
+    "env",
 ] }
-mime = "*"
-nanoid = "*"
-num-traits = "*"
-path-slash = "*"
-percent-encoding = "*"
-rapidfuzz = "*"
-reqwest = { git = "https://github.com/seanmonstar/reqwest", default-features = false, features = [
-    "deflate",
+error-stack = { git = "https://github.com/hashintel/hash" }
+mimalloc = { git = "https://github.com/microsoft/mimalloc" }
+reqwest = { git = "https://github.com/seanmonstar/reqwest", features = [
+    "query",
     "gzip",
-    "json",
-    "rustls",
-], public = true }
-rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", features = [
-    "macros",
-    "schemars",
-    "server",
-    "transport-io",
-    "transport-streamable-http-server",
-], public = true }
-rustdoc-types = "*"
-schemars = { version = "*", features = ["derive"] }
-serde = { version = "*", features = ["derive"], public = true }
-serde-saphyr = { git = "https://github.com/bourumir-wyngs/serde-saphyr" }
-sonic-rs = { git = "https://github.com/cloudwego/sonic-rs", public = true }
-tar = { git = "https://github.com/composefs/tar-rs" }
-thiserror = "*"
-tiktoken = "*"
-tokio = { version = "*", features = [
-    "fs",
-    "macros",
-    "net",
-    "process",
-    "rt-multi-thread",
-    "signal",
-    "sync",
-    "time",
-    "io-util",
+    "brotli",
 ] }
-tracing = "*"
-tracing-subscriber = { version = "*", features = ["env-filter", "fmt"] }
-url = { version = "*", public = true }
-walkdir = "*"
-zstd = "*"
+tokio = { version = "*", features = [
+    "macros",
+    "rt-multi-thread",
+    "process",
+    "io-util",
+    "time",
+] }
+futures-util = "*"
+serde = { version = "*", features = ["derive"] }
+serde-saphyr = { git = "https://github.com/bourumir-wyngs/serde-saphyr" }
+sonic-rs = { git = "https://github.com/cloudwego/sonic-rs" }
+tracing = { git = "https://github.com/tokio-rs/tracing" }
+tracing-subscriber = { git = "https://github.com/tokio-rs/tracing", features = [
+    "env-filter",
+] }
+regex = { git = "https://github.com/rust-lang/regex" }
+uuid = { version = "*", features = ["v4"] }
+toml = { git = "https://github.com/toml-rs/toml", default-features = false, features = [
+    "std",
+    "parse",
+    "serde",
+] }
+tar = { git = "https://github.com/alexcrichton/tar-rs" }
+flate2 = "*"
+percent-encoding = "*"
 
 [dev-dependencies]
-assert-json-diff = { git = "https://github.com/davidpdrsn/assert-json-diff" }
-tempfile = "*"
-tokio = { version = "*", features = ["process"] }
+hyper = { version = "*", features = ["server", "http1"] }
+hyper-util = { version = "*", features = ["tokio"] }
+http-body-util = "*"

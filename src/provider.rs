@@ -1,72 +1,110 @@
-mod authorization;
-pub(crate) mod backoff;
-use crate::config::KeyNames;
-use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
-pub type Credentials = authorization::Credentials;
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ValueEnum)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Provider {
-    Exa,
-    Octen,
-    Keenable,
-    Jina,
-    Tinyfish,
+use webrs::Provider;
+
+use std::{env, io};
+
+use clap::ValueEnum as _;
+use error_stack::ResultExt as _;
+use reqwest::{
+    RequestBuilder,
+    header::{CONTENT_TYPE, HeaderValue},
+};
+use sonic_rs::{JsonValueTrait as _, Value};
+use tracing::{debug, info};
+
+use crate::{Result, fail, http::Web};
+
+struct Account {
+    provider: Provider,
+    secret: HeaderValue,
 }
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderSelection {
-    pub search: Provider,
-    pub fetch: Provider,
+
+impl Account {
+    fn load() -> Result<Self> {
+        let name = env::var("WEBRS_PROVIDER").change_context(io::Error::other(
+            "Set WEBRS_PROVIDER to octen, keenable, exa, firecrawl or tinyfish",
+        ))?;
+        let provider = Provider::from_str(&name, true).map_err(fail)?;
+        let variable = format!("{}_API_KEY", name.to_ascii_uppercase());
+        let key =
+            env::var(&variable).change_context(io::Error::other(format!("Set {variable}")))?;
+        if key.trim().is_empty() {
+            return Err(fail(format!("Empty {variable}")));
+        }
+        let credential = if provider == Provider::Firecrawl {
+            format!("Bearer {key}")
+        } else {
+            key
+        };
+        let mut secret = HeaderValue::from_str(&credential)
+            .change_context(io::Error::other("Invalid API key"))?;
+        secret.set_sensitive(true);
+        info!("Using {provider:?}");
+        Ok(Self { provider, secret })
+    }
+
+    fn auth(&self, request: RequestBuilder) -> RequestBuilder {
+        if self.provider == Provider::Firecrawl {
+            request.header("authorization", self.secret.clone())
+        } else {
+            request.header("x-api-key", self.secret.clone())
+        }
+    }
+
+    async fn post(&self, web: &Web, url: &str, body: &Value) -> Result<Value> {
+        debug!("POST {url}");
+        let payload =
+            sonic_rs::to_vec(body).change_context(io::Error::other("Encoding API request"))?;
+        let response = web
+            .json(
+                self.auth(web.api.post(url))
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(payload),
+            )
+            .await?;
+        if response.get("success").as_bool() == Some(false)
+            || response.get("code").as_i64().is_some_and(|code| code != 0)
+        {
+            return Err(fail(format!(
+                "Provider rejected request: {}",
+                response
+                    .get("msg")
+                    .or_else(|| response.get("error"))
+                    .as_str()
+                    .unwrap_or("unknown error")
+            )));
+        }
+        Ok(response)
+    }
 }
-impl Provider {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Exa,
-        Self::Octen,
-        Self::Keenable,
-        Self::Jina,
-        Self::Tinyfish,
-    ];
-    #[inline]
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Exa => "Exa",
-            Self::Octen => "Octen",
-            Self::Keenable => "Keenable",
-            Self::Jina => "Jina",
-            Self::Tinyfish => "TinyFish",
+
+pub(crate) async fn fetch(web: &Web, url: &str) -> Result<String> {
+    let account = Account::load()?;
+    let plan = account.provider.extraction(url);
+    let response = account.post(web, plan.endpoint, &plan.body).await?;
+    plan.content(&response)
+}
+
+pub(crate) async fn search(web: &Web, query: &str, count: usize) -> Result<String> {
+    let account = Account::load()?;
+    let provider = account.provider;
+    let mut hits = Vec::new();
+    for page in 0..=10 {
+        let (endpoint, body) = provider.search_request(query, count, page)?;
+        let response = if provider == Provider::Tinyfish {
+            debug!("TinySearch page {page}");
+            let request = web.api.get(endpoint).query(&body);
+            web.json(account.auth(request)).await?
+        } else {
+            account.post(web, endpoint, &body).await?
+        };
+        let batch = provider.search_results(&response, count - hits.len())?;
+        if batch.is_empty() {
+            break;
+        }
+        hits.extend(batch);
+        if hits.len() == count || provider != Provider::Tinyfish {
+            break;
         }
     }
-    #[inline]
-    #[must_use]
-    pub const fn supports_category(self) -> bool {
-        matches!(self, Self::Exa | Self::Jina | Self::Tinyfish)
-    }
-    #[inline]
-    #[must_use]
-    pub const fn accepts_category(self, category: &crate::models::SearchCategory) -> bool {
-        use crate::models::SearchCategory;
-        match self {
-            Self::Exa => true,
-            Self::Jina => matches!(category, SearchCategory::News),
-            Self::Tinyfish => matches!(
-                category,
-                SearchCategory::News | SearchCategory::ResearchPaper
-            ),
-            Self::Octen | Self::Keenable => false,
-        }
-    }
-    #[inline]
-    #[must_use]
-    pub fn key_name(self, config: &KeyNames) -> &str {
-        match self {
-            Self::Exa => &config.exa,
-            Self::Octen => &config.octen,
-            Self::Keenable => &config.keenable,
-            Self::Jina => &config.jina,
-            Self::Tinyfish => &config.tinyfish,
-        }
-    }
+    sonic_rs::to_string(&hits).change_context(io::Error::other("Encoding results"))
 }

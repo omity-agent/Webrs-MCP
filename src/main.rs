@@ -1,34 +1,100 @@
-use anyhow::Context as _;
-use std::process::ExitCode;
+extern crate alloc;
+mod fetch;
+mod http;
+mod provider;
+
+use std::{
+    io::{self, Write as _},
+    process::ExitCode,
+};
+
+use clap::{Parser, Subcommand, ValueEnum};
+use core::num::NonZeroUsize;
+use reqwest::Url;
+use tracing::{Level, error};
 use tracing_subscriber::{EnvFilter, fmt};
-use web_rs::{app, cli::Cli, config};
-#[tokio::main]
-async fn main() -> anyhow::Result<ExitCode> {
-    let config_path =
-        Cli::config_path_from(std::env::args_os()).unwrap_or_else(|error| error.exit());
-    let app_config = config_path
-        .as_deref()
-        .map_or_else(config::load_embedded, config::load)
-        .context("failed to load configuration")?;
-    let options = Cli::from_env(&app_config)
-        .runtime_options(&app_config)
-        .context("failed to parse command line")?;
-    install_tracing(&app_config.server.log_level)?;
-    app::run(app_config, options)
-        .await
-        .context("web command failed")
+use webrs::{Result, fail};
+
+use crate::http::Web;
+
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Verbosity {
+    Error,
+    Warn,
+    Info,
+    Debug,
 }
-fn install_tracing(log_level: &str) -> anyhow::Result<()> {
-    let directives = match std::env::var("RUST_LOG") {
-        Ok(value) => value,
-        Err(std::env::VarError::NotPresent) => log_level.to_owned(),
-        Err(error @ std::env::VarError::NotUnicode(_)) => return Err(error.into()),
+
+#[derive(Parser)]
+#[command(name = "webrs", version, about = "Search the web or read a page")]
+struct Cli {
+    #[arg(long, global = true, value_enum, default_value = "warn")]
+    log_level: Verbosity,
+    #[command(subcommand)]
+    task: Task,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    #[command(about = "Print search results as a JSON array")]
+    Search {
+        query: String,
+        #[arg(short = 'n', long, default_value = "6")]
+        count: NonZeroUsize,
+    },
+    #[command(about = "Print page content")]
+    Fetch {
+        url: Url,
+        #[arg(
+            long,
+            default_value = "0.9",
+            help = "Reject Markdown above this similarity to a missing page (0–1)"
+        )]
+        threshold: f64,
+    },
+}
+
+impl Task {
+    async fn execute(self) -> Result<()> {
+        let web = Web::new()?;
+        let output = match self {
+            Self::Search { query, count } => provider::search(&web, &query, count.get()).await?,
+            Self::Fetch { url, threshold } => fetch::read(&web, url, threshold).await?,
+        };
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(output.as_bytes())?;
+        if !output.ends_with('\n') {
+            stdout.write_all(b"\n")?;
+        }
+        stdout.flush()?;
+        Ok(())
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let level = match cli.log_level {
+        Verbosity::Error => Level::ERROR,
+        Verbosity::Warn => Level::WARN,
+        Verbosity::Info => Level::INFO,
+        Verbosity::Debug => Level::DEBUG,
     };
-    let filter = EnvFilter::try_new(directives).context("invalid logging filter")?;
     fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .try_init()
-        .map_err(|error| anyhow::anyhow!("failed to install tracing subscriber: {error}"))?;
-    Ok(())
+        .with_writer(io::stderr)
+        .without_time()
+        .with_ansi(false)
+        .with_target(false)
+        .with_env_filter(EnvFilter::new(format!("webrs={level}")))
+        .init();
+    match cli.task.execute().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(report) => {
+            error!("{report:?}");
+            ExitCode::FAILURE
+        }
+    }
 }
