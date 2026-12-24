@@ -13,6 +13,6 @@ pub mod provider;
 pub mod search;
 pub mod warnings;
 #[global_allocator]
-static ALLOC: snmalloc_rs::SnMalloc = snmalloc_rs::SnMalloc;
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub type Result<T> = core::result::Result<T, error::AppError>;

@@ -129,6 +129,9 @@ futures = { version = "*", public = true }
 http = { version = "*", public = true }
 http-acl = "*"
 http-body-util = "*"
+mimalloc = { git = "https://github.com/microsoft/mimalloc", default-features = false, features = [
+    "opt_arch",
+] }
 mime = "*"
 nanoid = "*"
 num-traits = "*"
@@ -152,10 +155,6 @@ rustdoc-types = "*"
 schemars = { version = "*", features = ["derive"] }
 serde = { version = "*", features = ["derive"], public = true }
 serde-saphyr = { git = "https://github.com/bourumir-wyngs/serde-saphyr" }
-snmalloc-rs = { git = "https://github.com/microsoft/snmalloc", features = [
-    "native-cpu",
-    "lto",
-] }
 sonic-rs = { git = "https://github.com/cloudwego/sonic-rs", public = true }
 tar = { git = "https://github.com/composefs/tar-rs" }
 thiserror = "*"
